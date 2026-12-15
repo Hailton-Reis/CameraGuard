@@ -360,27 +360,17 @@ public partial class CameraGuardModernPlayerWindow : Window
             StatusText.Text = "MP4 verificado · SHA-256 " + hash;
             if (cutAB && AppContext.GetData("CameraGuard.InstalledReviewRoot") is string reviewRoot)
                 File.WriteAllText(Path.Combine(reviewRoot, "product-ab.pass"), "verified");
-            if (cutAB && System.Windows.MessageBox.Show(this,
+            if (cutAB && GoogleDriveDirectArchive.ClientConfigured && System.Windows.MessageBox.Show(this,
                 "O recorte foi salvo. Enviar este MP4 ao Google Drive agora?",
                 "CameraGuard — Google Drive", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
             {
                 try
                 {
                     using var drive = new GoogleDriveDirectArchive(string.Empty, _ => { });
-                    if (!drive.ClientConfigured)
-                    {
-                        var picker = new Microsoft.Win32.OpenFileDialog
-                        {
-                            Title = "Configurar cliente OAuth Desktop",
-                            Filter = "Configuração OAuth (*.json)|*.json", CheckFileExists = true
-                        };
-                        if (picker.ShowDialog(this) != true) return;
-                        drive.ImportDesktopClient(picker.FileName);
-                    }
                     if (!drive.Authorized) await drive.ConnectAsync(_exportCts.Token);
                     await drive.UploadExportAsync(save.FileName, hash, _exportCts.Token);
-            if (AppContext.GetData("CameraGuard.InstalledReviewRoot") is string driveReviewRoot)
-                File.WriteAllText(Path.Combine(driveReviewRoot, "product-drive.pass"), "verified");
+                    if (AppContext.GetData("CameraGuard.InstalledReviewRoot") is string driveReviewRoot)
+                        File.WriteAllText(Path.Combine(driveReviewRoot, "product-drive.pass"), "verified");
                     if (!_closed) StatusText.Text = "Cópia verificada no Google Drive. MP4 local preservado.";
                 }
                 catch (OperationCanceledException) when (_exportCts.IsCancellationRequested) { return; }

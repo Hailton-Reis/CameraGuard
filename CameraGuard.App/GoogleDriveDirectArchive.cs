@@ -32,7 +32,9 @@ internal sealed class GoogleDriveDirectArchive : IDisposable
     private const string AuthorizationEndpoint = "https://accounts.google.com/o/oauth2/v2/auth";
     private const string DriveApi = "https://www.googleapis.com/drive/v3/files";
     private const string UploadApi = "https://www.googleapis.com/upload/drive/v3/files";
-    private readonly string _root;
+    private static readonly string ProfileDirectory = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "CameraGuard", "GoogleDriveAPI_Product");
     private readonly string _labRoot;
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromMinutes(14) };
     private readonly SemaphoreSlim _sync = new(1, 1);
@@ -40,17 +42,16 @@ internal sealed class GoogleDriveDirectArchive : IDisposable
     private readonly Action<string> _note;
     private string? _accessToken;
     private DateTimeOffset _accessExpiry;
-    private bool _disposed;
 
-    private string ClientPath => Path.Combine(_root, "oauth_desktop_client.json");
-    private string RefreshPath => Path.Combine(_root, "refresh_token.dpapi");
-    private string FolderPath => Path.Combine(_root, "app_folder.json");
+    private static string ClientPath => Path.Combine(ProfileDirectory, "oauth_desktop_client.json");
+    private string RefreshPath => Path.Combine(ProfileDirectory, "refresh_token.dpapi");
+    private string FolderPath => Path.Combine(ProfileDirectory, "app_folder.json");
 
     private static string ExistingClientPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "CameraGuard", "GoogleDriveAPI", "oauth_desktop_client.json");
     public static bool HasBundledClient => BundledClient.Value.HasValue;
-    public bool ClientConfigured => File.Exists(ClientPath) || File.Exists(ExistingClientPath) || HasBundledClient;
+    public static bool ClientConfigured => File.Exists(ClientPath) || File.Exists(ExistingClientPath) || HasBundledClient;
     public bool Authorized => File.Exists(RefreshPath);
     public string FolderDescription => "CameraGuard - Capturas API (pasta criada pelo aplicativo)";
 
@@ -58,20 +59,7 @@ internal sealed class GoogleDriveDirectArchive : IDisposable
     {
         _labRoot = labRoot;
         _note = note;
-        _root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "CameraGuard", "GoogleDriveAPI_Product");
-        Directory.CreateDirectory(_root);
-    }
-
-    public void ImportDesktopClient(string path)
-    {
-        if (_disposed) throw new ObjectDisposedException(nameof(GoogleDriveDirectArchive));
-        if (Authorized) throw new InvalidOperationException("Desconecte a conta antes de trocar o cliente OAuth.");
-        using var input = File.OpenRead(path);
-        var (clientId, clientSecret) = ParseDesktopClient(input);
-        File.WriteAllText(ClientPath, JsonSerializer.Serialize(new { installed = new { client_id = clientId, client_secret = clientSecret } }),
-            new UTF8Encoding(false));
-        _note("r13_google_desktop_oauth_configured");
+        Directory.CreateDirectory(ProfileDirectory);
     }
 
     private (string ClientId, string ClientSecret) ReadClient()
@@ -84,7 +72,7 @@ internal sealed class GoogleDriveDirectArchive : IDisposable
         }
 
         return BundledClient.Value ??
-            throw new InvalidOperationException("Esta instalação ainda não tem um cliente Google configurado.");
+            throw new InvalidOperationException("O login Google não está disponível nesta instalação do CameraGuard.");
     }
 
     private static (string ClientId, string ClientSecret)? ReadBundledClient()
@@ -457,7 +445,7 @@ internal sealed class GoogleDriveDirectArchive : IDisposable
         var md5 = Convert.ToHexString(await MD5.HashDataAsync(input, ct)).ToLowerInvariant();
         var folder = await EnsureFolderAsync(ct);
         var folderKey = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(folder)));
-        var state = Path.Combine(_root, "exports", folderKey, sha);
+        var state = Path.Combine(ProfileDirectory, "exports", folderKey, sha);
         Directory.CreateDirectory(state);
         var id = await UploadVerifiedAsync(path, folder, sha, sha, md5, ct, state);
         var receipt = Path.Combine(state, "GOOGLE_DRIVE_RECEIPT.json");
@@ -515,7 +503,6 @@ internal sealed class GoogleDriveDirectArchive : IDisposable
 
     public void Dispose()
     {
-        _disposed = true;
         _http.Dispose();
         _sync.Dispose();
         _tokenGate.Dispose();

@@ -533,13 +533,14 @@ public sealed class SettingsView : UserControl
         try
         {
             using var drive = new GoogleDriveDirectArchive(string.Empty, _ => { });
-            _googleAccountButton.Enabled = drive.Authorized || drive.ClientConfigured;
+            var canConnect = GoogleDriveDirectArchive.ClientConfigured;
+            _googleAccountButton.Enabled = drive.Authorized || canConnect;
             _googleAccountButton.Text = drive.Authorized ? "Desconectar Google" : "Conectar Google";
             _googleAccountStatus.Text = drive.Authorized
                 ? "Autorização salva para enviar recortes."
-                : drive.ClientConfigured
+                : canConnect
                     ? "Escolha a conta no navegador para autorizar o envio de recortes."
-                    : "O cliente OAuth Desktop ainda precisa ser configurado nesta instalação.";
+                    : "O login Google não está disponível nesta instalação do CameraGuard.";
         }
         catch (Exception)
         {
