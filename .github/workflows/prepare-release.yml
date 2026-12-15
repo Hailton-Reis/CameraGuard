@@ -1,4 +1,4 @@
-name: Prepare reviewed beta draft
+name: Prepare reviewed Windows release draft
 
 on:
   workflow_dispatch:
@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       tag:
-        description: Prerelease tag, for example v0.17.0-beta.1
+        description: Release tag, for example v0.17.0 or v0.17.0-beta.1
         required: true
         type: string
 
@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: reviewed-beta-${{ inputs.tag }}
+  group: reviewed-release-${{ inputs.tag }}
   cancel-in-progress: false
 
 jobs:
@@ -44,9 +44,9 @@ jobs:
           repo = os.environ["GITHUB_REPOSITORY"]
           run_id = os.environ["TEST_RUN"]
           tag = os.environ["RELEASE_TAG"]
-          version = re.fullmatch(r"v(\d+\.\d+\.\d+)-beta\.[1-9]\d*", tag)
+          version = re.fullmatch(r"v(\d+\.\d+\.\d+)(-beta\.[1-9]\d*)?", tag)
           if not re.fullmatch(r"[1-9][0-9]*", run_id) or not version:
-              raise SystemExit("Provide a Windows run ID and a beta tag.")
+              raise SystemExit("Provide a Windows run ID and a release tag.")
 
           def github(*args):
               return subprocess.check_output(["gh", *args], text=True)
@@ -58,12 +58,12 @@ jobs:
                   or run["head_repository"]["full_name"].lower() != repo.lower()):
               raise SystemExit("Run must be a successful CameraGuard Windows build on main.")
           commit = run["head_sha"]
-          directory = pathlib.Path(os.environ["RUNNER_TEMP"], "reviewed-beta")
+          directory = pathlib.Path(os.environ["RUNNER_TEMP"], "reviewed-release")
           github("run", "download", run_id, "--repo", repo, "--name", "cameraguard-windows-tested", "--dir", str(directory))
           manifest = json.loads((directory / "setup-manifest.json").read_text(encoding="utf-8-sig"))
           name = f"CameraGuard-Setup-{version[1]}-win-x64.exe"
           installer = directory / name
-          expected = {"synthetic-hls", "installed-playback-export", "clean-install", "sqlite-schema", "bundled-ffmpeg", "uninstall-preserves-data"}
+          expected = {"synthetic-hls", "installed-playback-export", "clean-install", "sqlite-schema", "bundled-ffmpeg", "uninstall-preserves-data", "upgrade-from-v0.16.0"}
           if (manifest["version"] != version[1] or manifest["releaseVersion"] != tag[1:]
                   or manifest["commit"] != commit
                   or manifest["name"] != name or installer.stat().st_size != manifest["size"]
@@ -83,9 +83,10 @@ jobs:
                            f"Commit: `{commit}`\n\n"
                            f"Execução: {run['html_url']}\n\n"
                            f"Authenticode: `{manifest['authenticode']}`\n\n"
-                           "Testes automatizados: HLS sintético, exportação do recorte A–B pelo app instalado, instalação limpa, SQLite, FFmpeg e preservação dos dados na desinstalação.\n")
+                           "Testes automatizados: HLS sintético, exportação do recorte A–B pelo app instalado, instalação limpa, upgrade a partir da v0.16.0, SQLite, FFmpeg e preservação dos dados na desinstalação.\n")
+          prerelease_args = ["--prerelease"] if version[2] else []
           print(github("release", "create", tag, str(installer), str(checksums),
                        str(directory / "setup-manifest.json"), str(directory / "synthetic-smoke-result.json"),
-                       "--repo", repo, "--target", commit, "--draft", "--prerelease",
+                       "--repo", repo, "--target", commit, "--draft", *prerelease_args,
                        "--title", f"CameraGuard {tag}", "--notes-file", str(notes)))
           PY

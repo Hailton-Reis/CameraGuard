@@ -67,6 +67,27 @@ if ((Test-Path (Join-Path $installDir 'CameraGuard.exe')) -or
     throw 'Uninstall did not remove the application or preserve the data fixture.'
 }
 
+$previousSetup = Join-Path $env:RUNNER_TEMP 'CameraGuard-Setup-0.16.0-win-x64.exe'
+$previousSetupUrl = 'https://github.com/Hailton-Reis/CameraGuard/releases/download/v0.16.0/CameraGuard-Setup-0.16.0-win-x64.exe'
+Invoke-WebRequest -Uri $previousSetupUrl -OutFile $previousSetup
+if ((Get-FileHash -LiteralPath $previousSetup).Hash -ne 'a18e0476abb98e8412b584b30d9ff7d8b750d9cd7eb125d0c74571fdc80faad7') {
+    throw 'Published v0.16.0 installer digest does not match.'
+}
+
+$upgradeDir = Join-Path $env:RUNNER_TEMP 'CameraGuard-upgrade-install'
+$setupArguments = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /DIR="' + $upgradeDir + '"'
+$upgradedExe = Join-Path $upgradeDir 'CameraGuard.exe'
+Invoke-CheckedProcess $previousSetup $setupArguments
+$oldHash = (Get-FileHash -LiteralPath $upgradedExe).Hash
+Invoke-CheckedProcess $setup.FullName $setupArguments
+$expectedHash = (Get-FileHash -LiteralPath (Join-Path $PublishDir 'CameraGuard.exe')).Hash
+if ($oldHash -eq $expectedHash -or (Get-FileHash -LiteralPath $upgradedExe).Hash -ne $expectedHash -or
+    (Get-FileHash -LiteralPath $testData).Hash -ne $dataHash) {
+    throw 'Upgrade did not replace v0.16.0 or preserve the data fixture.'
+}
+Invoke-CheckedProcess $upgradedExe '--check-installed-package'
+Invoke-CheckedProcess (Join-Path $upgradeDir 'unins000.exe') '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+
 [ordered]@{
     version = [string]$version
     releaseVersion = [string]$releaseVersion
@@ -75,5 +96,5 @@ if ((Test-Path (Join-Path $installDir 'CameraGuard.exe')) -or
     size = $setup.Length
     sha256 = (Get-FileHash -LiteralPath $setup.FullName).Hash.ToLowerInvariant()
     authenticode = (Get-AuthenticodeSignature -LiteralPath $setup.FullName).Status.ToString()
-    checks = @('synthetic-hls', 'installed-playback-export', 'clean-install', 'sqlite-schema', 'bundled-ffmpeg', 'uninstall-preserves-data')
+    checks = @('synthetic-hls', 'installed-playback-export', 'clean-install', 'sqlite-schema', 'bundled-ffmpeg', 'uninstall-preserves-data', 'upgrade-from-v0.16.0')
 } | ConvertTo-Json | Set-Content (Join-Path $ArtifactDir 'setup-manifest.json') -Encoding utf8

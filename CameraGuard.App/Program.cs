@@ -245,7 +245,7 @@ internal static class Program
         var preflight = new PreflightService(ffmpegPath, schemaPath, settings, storage, disk, discovery, selection, capabilities, encoderSelector, logger);
         var library = new RecordingLibraryService(effectiveStorageRoot, ffmpegPath, settings.Storage, cloudArchive.ArchiveRootDirectory);
         var support = new SupportBundleService(runtimeArtifactsRoot, settings);
-        using var updates = new UpdateChannelService(runtimeArtifactsRoot, "0.17.0", "RC8-beta.1", logger);
+        using var updates = new UpdateChannelService(runtimeArtifactsRoot, "0.17.0", "RC8", logger);
         var moduleHealth = new ModuleHealthService(
             settings,
             storage,
