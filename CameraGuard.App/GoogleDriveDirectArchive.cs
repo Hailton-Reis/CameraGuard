@@ -155,33 +155,63 @@ internal sealed class GoogleDriveDirectArchive : IDisposable
         var error = callback.Request.QueryString["error"];
         var valid = string.Equals(state, receivedState, StringComparison.Ordinal) &&
             !string.IsNullOrWhiteSpace(code) && string.IsNullOrWhiteSpace(error);
-        var page = valid ? "Autorização recebida. Volte ao CameraGuard." :
-            "Não foi possível concluir a autorização. Volte ao CameraGuard.";
-        var bytes = Encoding.UTF8.GetBytes("<!doctype html><meta charset='utf-8'><title>CameraGuard</title><p>" + page + "</p>");
-        callback.Response.ContentType = "text/html; charset=utf-8";
-        callback.Response.ContentLength64 = bytes.Length;
-        await callback.Response.OutputStream.WriteAsync(bytes, cancellationToken);
-        callback.Response.Close();
-        if (!valid) throw new InvalidOperationException("Autorização recusada ou resposta OAuth inválida.");
-        using var content = new FormUrlEncodedContent(new Dictionary<string, string> {
-            ["client_id"] = clientId, ["client_secret"] = secret,
-            ["code"] = code!, ["code_verifier"] = verifier,
-            ["grant_type"] = "authorization_code", ["redirect_uri"] = redirect
-        });
-        using var response = await _http.PostAsync(TokenEndpoint, content, cancellationToken);
-        var text = await response.Content.ReadAsStringAsync(cancellationToken);
-        if (!response.IsSuccessStatusCode) throw new InvalidOperationException("Google recusou a troca do código OAuth (HTTP " + (int)response.StatusCode + ").");
-        using var tokens = JsonDocument.Parse(text);
-        var refresh = tokens.RootElement.TryGetProperty("refresh_token", out var val) ? val.GetString() : null;
-        if (string.IsNullOrWhiteSpace(refresh)) throw new InvalidOperationException("Google não retornou permissão offline. Conecte novamente com consentimento.");
-        var accessToken = tokens.RootElement.GetProperty("access_token").GetString();
-        var expiry = DateTimeOffset.UtcNow.AddSeconds(tokens.RootElement.GetProperty("expires_in").GetInt32());
-        if (string.IsNullOrWhiteSpace(accessToken)) throw new InvalidOperationException("Google não retornou um token de acesso.");
-        cancellationToken.ThrowIfCancellationRequested();
-        SaveProtected(RefreshPath, refresh);
-        _accessToken = accessToken;
-        _accessExpiry = expiry;
-        _note("r13_google_api_oauth_connected");
+        if (!valid)
+        {
+            await ReplyToBrowserAsync(callback.Response, connected: false);
+            throw new InvalidOperationException("Autorização recusada ou resposta OAuth inválida.");
+        }
+
+        var connected = false;
+        try
+        {
+            using var content = new FormUrlEncodedContent(new Dictionary<string, string> {
+                ["client_id"] = clientId, ["client_secret"] = secret,
+                ["code"] = code!, ["code_verifier"] = verifier,
+                ["grant_type"] = "authorization_code", ["redirect_uri"] = redirect
+            });
+            using var exchange = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            exchange.CancelAfter(TimeSpan.FromSeconds(30));
+            using var response = await _http.PostAsync(TokenEndpoint, content, exchange.Token);
+            if (!response.IsSuccessStatusCode)
+                throw new InvalidOperationException("Google recusou a troca do código OAuth (HTTP " + (int)response.StatusCode + ").");
+            using var tokens = JsonDocument.Parse(await response.Content.ReadAsStringAsync(exchange.Token));
+            var refresh = tokens.RootElement.TryGetProperty("refresh_token", out var val) ? val.GetString() : null;
+            var accessToken = tokens.RootElement.GetProperty("access_token").GetString();
+            var expiry = DateTimeOffset.UtcNow.AddSeconds(tokens.RootElement.GetProperty("expires_in").GetInt32());
+            if (string.IsNullOrWhiteSpace(refresh) || string.IsNullOrWhiteSpace(accessToken))
+                throw new InvalidOperationException("O Google não retornou a autorização para enviar recortes. Conecte novamente.");
+
+            cancellationToken.ThrowIfCancellationRequested();
+            // A new authorization must never reuse the previous account's cached folder.
+            File.Delete(FolderPath);
+            SaveProtected(RefreshPath, refresh);
+            _accessToken = accessToken;
+            _accessExpiry = expiry;
+            connected = true;
+            _note("r13_google_api_oauth_connected");
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException("O Google demorou para concluir a autorização. Tente novamente.");
+        }
+        finally { await ReplyToBrowserAsync(callback.Response, connected); }
+    }
+
+    private static async Task ReplyToBrowserAsync(HttpListenerResponse response, bool connected)
+    {
+        var message = connected
+            ? "Conta Google conectada. Volte ao CameraGuard."
+            : "Não foi possível conectar a conta Google. Volte ao CameraGuard.";
+        var bytes = Encoding.UTF8.GetBytes("<!doctype html><meta charset='utf-8'><title>CameraGuard</title><p>" + message + "</p>");
+        try
+        {
+            response.ContentType = "text/html; charset=utf-8";
+            response.ContentLength64 = bytes.Length;
+            await response.OutputStream.WriteAsync(bytes);
+        }
+        catch (IOException) { }
+        catch (HttpListenerException) { }
+        finally { response.Close(); }
     }
 
     public void Disconnect()
@@ -198,9 +228,9 @@ internal sealed class GoogleDriveDirectArchive : IDisposable
         // performed on the Google Account permissions page by the account owner.
         _accessToken = null;
         _accessExpiry = default;
-        if (File.Exists(RefreshPath)) File.Delete(RefreshPath);
         // Folder IDs belong to the authorized account; never reuse across accounts.
-        if (File.Exists(FolderPath)) File.Delete(FolderPath);
+        File.Delete(FolderPath);
+        File.Delete(RefreshPath);
         _note("r13_google_api_oauth_disconnected_locally");
     }
 
