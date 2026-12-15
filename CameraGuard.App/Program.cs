@@ -30,6 +30,18 @@ internal static class Program
             Environment.ExitCode = InstalledPackageCheck.Run();
             return;
         }
+        if (args is ["--check-installed-update-staging"])
+        {
+            Environment.ExitCode = InstalledPackageCheck.CheckUpdateStagingAsync().GetAwaiter().GetResult();
+            return;
+        }
+        if (args is ["--check-installed-google-client"])
+        {
+            try { Environment.ExitCode = GoogleDriveDirectArchive.HasBundledClient ? 0 : 78; }
+            catch (InvalidDataException) { Environment.ExitCode = 79; }
+            catch (System.Text.Json.JsonException) { Environment.ExitCode = 79; }
+            return;
+        }
         if (args is ["--check-installed-playback", var fixtureDirectory])
         {
             Environment.ExitCode = InstalledPackageCheck.CheckPlaybackAsync(fixtureDirectory).GetAwaiter().GetResult();
@@ -245,7 +257,7 @@ internal static class Program
         var preflight = new PreflightService(ffmpegPath, schemaPath, settings, storage, disk, discovery, selection, capabilities, encoderSelector, logger);
         var library = new RecordingLibraryService(effectiveStorageRoot, ffmpegPath, settings.Storage, cloudArchive.ArchiveRootDirectory);
         var support = new SupportBundleService(runtimeArtifactsRoot, settings);
-        using var updates = new UpdateChannelService(runtimeArtifactsRoot, "0.17.0", "RC8", logger);
+        using var updates = new UpdateChannelService(runtimeArtifactsRoot, "0.17.1", "RC8.1", logger);
         var moduleHealth = new ModuleHealthService(
             settings,
             storage,

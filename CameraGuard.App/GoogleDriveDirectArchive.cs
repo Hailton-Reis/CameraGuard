@@ -24,12 +24,17 @@ namespace CameraGuard.App;
 /// </summary>
 internal sealed class GoogleDriveDirectArchive : IDisposable
 {
+    private static readonly SemaphoreSlim AccountGate = new(1, 1);
+    private const string BundledClientResource = "CameraGuard.GoogleOAuthDesktop.json";
+    private static readonly Lazy<(string ClientId, string ClientSecret)?> BundledClient = new(ReadBundledClient);
     private const string Scope = "https://www.googleapis.com/auth/drive.file";
     private const string TokenEndpoint = "https://oauth2.googleapis.com/token";
     private const string AuthorizationEndpoint = "https://accounts.google.com/o/oauth2/v2/auth";
     private const string DriveApi = "https://www.googleapis.com/drive/v3/files";
     private const string UploadApi = "https://www.googleapis.com/upload/drive/v3/files";
-    private readonly string _root;
+    private static readonly string ProfileDirectory = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "CameraGuard", "GoogleDriveAPI_Product");
     private readonly string _labRoot;
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromMinutes(14) };
     private readonly SemaphoreSlim _sync = new(1, 1);
@@ -37,16 +42,16 @@ internal sealed class GoogleDriveDirectArchive : IDisposable
     private readonly Action<string> _note;
     private string? _accessToken;
     private DateTimeOffset _accessExpiry;
-    private bool _disposed;
 
-    private string ClientPath => Path.Combine(_root, "oauth_desktop_client.json");
-    private string RefreshPath => Path.Combine(_root, "refresh_token.dpapi");
-    private string FolderPath => Path.Combine(_root, "app_folder.json");
+    private static string ClientPath => Path.Combine(ProfileDirectory, "oauth_desktop_client.json");
+    private string RefreshPath => Path.Combine(ProfileDirectory, "refresh_token.dpapi");
+    private string FolderPath => Path.Combine(ProfileDirectory, "app_folder.json");
 
     private static string ExistingClientPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "CameraGuard", "GoogleDriveAPI", "oauth_desktop_client.json");
-    public bool ClientConfigured => File.Exists(ClientPath) || File.Exists(ExistingClientPath);
+    public static bool HasBundledClient => BundledClient.Value.HasValue;
+    public static bool ClientConfigured => File.Exists(ClientPath) || File.Exists(ExistingClientPath) || HasBundledClient;
     public bool Authorized => File.Exists(RefreshPath);
     public string FolderDescription => "CameraGuard - Capturas API (pasta criada pelo aplicativo)";
 
@@ -54,41 +59,60 @@ internal sealed class GoogleDriveDirectArchive : IDisposable
     {
         _labRoot = labRoot;
         _note = note;
-        _root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "CameraGuard", "GoogleDriveAPI_Product");
-        Directory.CreateDirectory(_root);
-    }
-
-    public void ImportDesktopClient(string path)
-    {
-        if (_disposed) throw new ObjectDisposedException(nameof(GoogleDriveDirectArchive));
-        var json = File.ReadAllText(path, Encoding.UTF8);
-        using var document = JsonDocument.Parse(json);
-        var section = document.RootElement.GetProperty("installed");
-        var clientId = section.GetProperty("client_id").GetString() ?? "";
-        var clientSecret = section.GetProperty("client_secret").GetString() ?? "";
-        if (!Regex.IsMatch(clientId, @"^[0-9]+-[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$", RegexOptions.CultureInvariant)
-            || string.IsNullOrWhiteSpace(clientSecret) || clientSecret.Length > 500)
-            throw new InvalidDataException("Selecione o JSON de um cliente OAuth do tipo aplicativo para computador.");
-        // Never load foreign URLs from the client JSON. All endpoints are pinned in source.
-        if (Authorized) throw new InvalidOperationException("Desconecte a conta antes de trocar o cliente OAuth.");
-        File.WriteAllText(ClientPath, JsonSerializer.Serialize(new { installed = new { client_id = clientId, client_secret = clientSecret } }),
-            new UTF8Encoding(false));
-        _note("r13_google_desktop_oauth_configured");
+        Directory.CreateDirectory(ProfileDirectory);
     }
 
     private (string ClientId, string ClientSecret) ReadClient()
     {
-        if (!ClientConfigured) throw new InvalidOperationException("Configure um cliente OAuth Desktop do Google Cloud antes de conectar.");
-        using var doc = JsonDocument.Parse(File.ReadAllText(File.Exists(ClientPath) ? ClientPath : ExistingClientPath, Encoding.UTF8));
-        var installed = doc.RootElement.GetProperty("installed");
-        return (installed.GetProperty("client_id").GetString()!, installed.GetProperty("client_secret").GetString()!);
+        var path = File.Exists(ClientPath) ? ClientPath : ExistingClientPath;
+        if (File.Exists(path))
+        {
+            using var input = File.OpenRead(path);
+            return ParseDesktopClient(input);
+        }
+
+        return BundledClient.Value ??
+            throw new InvalidOperationException("O login Google não está disponível nesta instalação do CameraGuard.");
+    }
+
+    private static (string ClientId, string ClientSecret)? ReadBundledClient()
+    {
+        using var resource = typeof(GoogleDriveDirectArchive).Assembly.GetManifestResourceStream(BundledClientResource);
+        return resource is null ? null : ParseDesktopClient(resource);
+    }
+
+    private static (string ClientId, string ClientSecret) ParseDesktopClient(Stream input)
+    {
+        using var document = JsonDocument.Parse(input);
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object ||
+            !root.TryGetProperty("installed", out var installed) || installed.ValueKind != JsonValueKind.Object ||
+            !installed.TryGetProperty("client_id", out var idElement) || idElement.ValueKind != JsonValueKind.String ||
+            !installed.TryGetProperty("client_secret", out var secretElement) || secretElement.ValueKind != JsonValueKind.String)
+            throw new InvalidDataException("A configuração do Google precisa ser de um cliente OAuth do tipo Desktop.");
+
+        var clientId = idElement.GetString()!;
+        var clientSecret = secretElement.GetString()!;
+        if (!Regex.IsMatch(clientId, @"^[0-9]+-[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$", RegexOptions.CultureInvariant)
+            || string.IsNullOrWhiteSpace(clientSecret) || clientSecret.Length > 500)
+            throw new InvalidDataException("O cliente OAuth Desktop do Google está incompleto.");
+
+        return (clientId, clientSecret);
     }
 
     public async Task ConnectAsync(CancellationToken cancellationToken = default)
     {
+        await AccountGate.WaitAsync(cancellationToken);
+        try
+        {
+            if (!Authorized) await AuthorizeAsync(cancellationToken);
+        }
+        finally { AccountGate.Release(); }
+    }
+
+    private async Task AuthorizeAsync(CancellationToken cancellationToken)
+    {
         var (clientId, secret) = ReadClient();
-        if (Authorized) throw new InvalidOperationException("A conta já está conectada. Desconecte antes de autorizar novamente.");
         var verifier = Base64Url(RandomNumberGenerator.GetBytes(48));
         var challenge = Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
         var state = Base64Url(RandomNumberGenerator.GetBytes(24));
@@ -106,7 +130,7 @@ internal sealed class GoogleDriveDirectArchive : IDisposable
             ["client_id"] = clientId, ["redirect_uri"] = redirect,
             ["response_type"] = "code", ["scope"] = Scope,
             ["code_challenge"] = challenge, ["code_challenge_method"] = "S256",
-            ["access_type"] = "offline", ["prompt"] = "consent", ["state"] = state
+            ["access_type"] = "offline", ["prompt"] = "select_account consent", ["state"] = state
         };
         var url = AuthorizationEndpoint + "?" + string.Join("&", args.Select(x =>
             Uri.EscapeDataString(x.Key) + "=" + Uri.EscapeDataString(x.Value)));
@@ -119,40 +143,82 @@ internal sealed class GoogleDriveDirectArchive : IDisposable
         var error = callback.Request.QueryString["error"];
         var valid = string.Equals(state, receivedState, StringComparison.Ordinal) &&
             !string.IsNullOrWhiteSpace(code) && string.IsNullOrWhiteSpace(error);
-        var page = valid ? "Autorização recebida. Volte ao CameraGuard." :
-            "Não foi possível concluir a autorização. Volte ao CameraGuard.";
-        var bytes = Encoding.UTF8.GetBytes("<!doctype html><meta charset='utf-8'><title>CameraGuard</title><p>" + page + "</p>");
-        callback.Response.ContentType = "text/html; charset=utf-8";
-        callback.Response.ContentLength64 = bytes.Length;
-        await callback.Response.OutputStream.WriteAsync(bytes, cancellationToken);
-        callback.Response.Close();
-        if (!valid) throw new InvalidOperationException("Autorização recusada ou resposta OAuth inválida.");
-        using var content = new FormUrlEncodedContent(new Dictionary<string, string> {
-            ["client_id"] = clientId, ["client_secret"] = secret,
-            ["code"] = code!, ["code_verifier"] = verifier,
-            ["grant_type"] = "authorization_code", ["redirect_uri"] = redirect
-        });
-        using var response = await _http.PostAsync(TokenEndpoint, content, cancellationToken);
-        var text = await response.Content.ReadAsStringAsync(cancellationToken);
-        if (!response.IsSuccessStatusCode) throw new InvalidOperationException("Google recusou a troca do código OAuth (HTTP " + (int)response.StatusCode + ").");
-        using var tokens = JsonDocument.Parse(text);
-        var refresh = tokens.RootElement.TryGetProperty("refresh_token", out var val) ? val.GetString() : null;
-        if (string.IsNullOrWhiteSpace(refresh)) throw new InvalidOperationException("Google não retornou permissão offline. Conecte novamente com consentimento.");
-        SaveProtected(RefreshPath, refresh);
-        _accessToken = tokens.RootElement.GetProperty("access_token").GetString();
-        _accessExpiry = DateTimeOffset.UtcNow.AddSeconds(tokens.RootElement.GetProperty("expires_in").GetInt32());
-        _note("r13_google_api_oauth_connected");
+        if (!valid)
+        {
+            await ReplyToBrowserAsync(callback.Response, connected: false);
+            throw new InvalidOperationException("Autorização recusada ou resposta OAuth inválida.");
+        }
+
+        var connected = false;
+        try
+        {
+            using var content = new FormUrlEncodedContent(new Dictionary<string, string> {
+                ["client_id"] = clientId, ["client_secret"] = secret,
+                ["code"] = code!, ["code_verifier"] = verifier,
+                ["grant_type"] = "authorization_code", ["redirect_uri"] = redirect
+            });
+            using var exchange = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            exchange.CancelAfter(TimeSpan.FromSeconds(30));
+            using var response = await _http.PostAsync(TokenEndpoint, content, exchange.Token);
+            if (!response.IsSuccessStatusCode)
+                throw new InvalidOperationException("Google recusou a troca do código OAuth (HTTP " + (int)response.StatusCode + ").");
+            using var tokens = JsonDocument.Parse(await response.Content.ReadAsStringAsync(exchange.Token));
+            var refresh = tokens.RootElement.TryGetProperty("refresh_token", out var val) ? val.GetString() : null;
+            var accessToken = tokens.RootElement.GetProperty("access_token").GetString();
+            var expiry = DateTimeOffset.UtcNow.AddSeconds(tokens.RootElement.GetProperty("expires_in").GetInt32());
+            if (string.IsNullOrWhiteSpace(refresh) || string.IsNullOrWhiteSpace(accessToken))
+                throw new InvalidOperationException("O Google não retornou a autorização para enviar recortes. Conecte novamente.");
+
+            cancellationToken.ThrowIfCancellationRequested();
+            // A new authorization must never reuse the previous account's cached folder.
+            File.Delete(FolderPath);
+            SaveProtected(RefreshPath, refresh);
+            _accessToken = accessToken;
+            _accessExpiry = expiry;
+            connected = true;
+            _note("r13_google_api_oauth_connected");
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException("O Google demorou para concluir a autorização. Tente novamente.");
+        }
+        finally { await ReplyToBrowserAsync(callback.Response, connected); }
+    }
+
+    private static async Task ReplyToBrowserAsync(HttpListenerResponse response, bool connected)
+    {
+        var message = connected
+            ? "Conta Google conectada. Volte ao CameraGuard."
+            : "Não foi possível conectar a conta Google. Volte ao CameraGuard.";
+        var bytes = Encoding.UTF8.GetBytes("<!doctype html><meta charset='utf-8'><title>CameraGuard</title><p>" + message + "</p>");
+        try
+        {
+            response.ContentType = "text/html; charset=utf-8";
+            response.ContentLength64 = bytes.Length;
+            await response.OutputStream.WriteAsync(bytes);
+        }
+        catch (IOException) { }
+        catch (HttpListenerException) { }
+        finally { response.Close(); }
     }
 
     public void Disconnect()
+    {
+        if (!AccountGate.Wait(0))
+            throw new InvalidOperationException("Aguarde a operação do Google em andamento.");
+        try { ClearAuthorization(); }
+        finally { AccountGate.Release(); }
+    }
+
+    private void ClearAuthorization()
     {
         // Clearing local tokens does NOT remotely revoke access. Revocation may be
         // performed on the Google Account permissions page by the account owner.
         _accessToken = null;
         _accessExpiry = default;
-        if (File.Exists(RefreshPath)) File.Delete(RefreshPath);
         // Folder IDs belong to the authorized account; never reuse across accounts.
-        if (File.Exists(FolderPath)) File.Delete(FolderPath);
+        File.Delete(FolderPath);
+        File.Delete(RefreshPath);
         _note("r13_google_api_oauth_disconnected_locally");
     }
 
@@ -363,6 +429,13 @@ internal sealed class GoogleDriveDirectArchive : IDisposable
 
     public async Task UploadExportAsync(string path, string expectedSha, CancellationToken ct)
     {
+        await AccountGate.WaitAsync(ct);
+        try { await UploadExportToAuthorizedAccountAsync(path, expectedSha, ct); }
+        finally { AccountGate.Release(); }
+    }
+
+    private async Task UploadExportToAuthorizedAccountAsync(string path, string expectedSha, CancellationToken ct)
+    {
         if (!Authorized) throw new InvalidOperationException("Conecte a conta Google antes do envio.");
         using var input = File.OpenRead(path);
         var sha = Convert.ToHexString(await SHA256.HashDataAsync(input, ct)).ToLowerInvariant();
@@ -372,7 +445,7 @@ internal sealed class GoogleDriveDirectArchive : IDisposable
         var md5 = Convert.ToHexString(await MD5.HashDataAsync(input, ct)).ToLowerInvariant();
         var folder = await EnsureFolderAsync(ct);
         var folderKey = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(folder)));
-        var state = Path.Combine(_root, "exports", folderKey, sha);
+        var state = Path.Combine(ProfileDirectory, "exports", folderKey, sha);
         Directory.CreateDirectory(state);
         var id = await UploadVerifiedAsync(path, folder, sha, sha, md5, ct, state);
         var receipt = Path.Combine(state, "GOOGLE_DRIVE_RECEIPT.json");
@@ -430,7 +503,6 @@ internal sealed class GoogleDriveDirectArchive : IDisposable
 
     public void Dispose()
     {
-        _disposed = true;
         _http.Dispose();
         _sync.Dispose();
         _tokenGate.Dispose();

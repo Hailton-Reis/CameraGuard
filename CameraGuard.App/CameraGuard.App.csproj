@@ -22,6 +22,9 @@
     <ProjectReference Include="..\CameraGuard.Infrastructure\CameraGuard.Infrastructure.csproj" />
     <ProjectReference Include="..\CameraGuard.Recording\CameraGuard.Recording.csproj" />
   </ItemGroup>
+  <ItemGroup Condition="'$(GoogleOAuthDesktopClientPath)' != ''">
+    <EmbeddedResource Include="$(GoogleOAuthDesktopClientPath)" LogicalName="CameraGuard.GoogleOAuthDesktop.json" />
+  </ItemGroup>
   <ItemGroup>
     <None Update="schema_R008.sql" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>

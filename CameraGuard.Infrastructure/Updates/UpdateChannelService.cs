@@ -186,7 +186,7 @@ public sealed class UpdateChannelService : IDisposable
 
         var safeVersion = Regex.Replace(release.Version, @"[^A-Za-z0-9._-]", "_");
         var finalPath = Path.Combine(packageDirectory, $"CameraGuard-Setup-{safeVersion}-win-x64.exe");
-        var partialPath = finalPath + ".partial";
+        var partialPath = finalPath + "." + Guid.NewGuid().ToString("N") + ".partial";
 
         if (File.Exists(finalPath))
         {
@@ -200,7 +200,6 @@ public sealed class UpdateChannelService : IDisposable
             File.Delete(finalPath);
         }
 
-        TryDelete(partialPath);
         try
         {
             using var response = await _http.GetAsync(packageUri, HttpCompletionOption.ResponseHeadersRead, ct)
@@ -212,30 +211,31 @@ public sealed class UpdateChannelService : IDisposable
                     $"Tamanho HTTP divergente. GitHub={release.PackageBytes}, servidor={declared}.");
 
             await using var source = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-            await using var destination = new FileStream(
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            var buffer = new byte[1024 * 1024];
+            long total = 0;
+            await using (var destination = new FileStream(
                 partialPath,
                 FileMode.CreateNew,
                 FileAccess.Write,
                 FileShare.None,
                 1024 * 1024,
-                FileOptions.Asynchronous | FileOptions.SequentialScan);
-
-            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            var buffer = new byte[1024 * 1024];
-            long total = 0;
-            while (true)
+                FileOptions.Asynchronous | FileOptions.SequentialScan))
             {
-                var read = await source.ReadAsync(buffer.AsMemory(0, buffer.Length), ct).ConfigureAwait(false);
-                if (read == 0) break;
-                total += read;
-                if (total > release.PackageBytes)
-                    throw new InvalidDataException("O download excedeu o tamanho informado pelo GitHub.");
-                hash.AppendData(buffer, 0, read);
-                await destination.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
-            }
+                while (true)
+                {
+                    var read = await source.ReadAsync(buffer.AsMemory(0, buffer.Length), ct).ConfigureAwait(false);
+                    if (read == 0) break;
+                    total += read;
+                    if (total > release.PackageBytes)
+                        throw new InvalidDataException("O download excedeu o tamanho informado pelo GitHub.");
+                    hash.AppendData(buffer, 0, read);
+                    await destination.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+                }
 
-            await destination.FlushAsync(ct).ConfigureAwait(false);
-            destination.Flush(flushToDisk: true);
+                await destination.FlushAsync(ct).ConfigureAwait(false);
+                destination.Flush(flushToDisk: true);
+            }
 
             if (total != release.PackageBytes)
                 throw new InvalidDataException(
@@ -679,13 +679,17 @@ finally {
     private static async Task WriteJsonAtomicAsync(string path, object value, CancellationToken ct)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var tmp = path + ".tmp";
-        await using (var stream = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 8192, FileOptions.Asynchronous))
+        var tmp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
         {
-            await JsonSerializer.SerializeAsync(stream, value, JsonOptions, ct).ConfigureAwait(false);
-            await stream.FlushAsync(ct).ConfigureAwait(false);
+            await using (var stream = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 8192, FileOptions.Asynchronous))
+            {
+                await JsonSerializer.SerializeAsync(stream, value, JsonOptions, ct).ConfigureAwait(false);
+                await stream.FlushAsync(ct).ConfigureAwait(false);
+            }
+            File.Move(tmp, path, overwrite: true);
         }
-        File.Move(tmp, path, overwrite: true);
+        finally { TryDelete(tmp); }
     }
 
     private static void TryDelete(string path)
