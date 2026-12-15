@@ -309,6 +309,11 @@ public sealed class CloudArchiveService : IAsyncDisposable
                 var destinationPath = Path.Combine(archiveDay, relativeWithinDay);
                 var destination = new FileInfo(destinationPath);
                 if (!destination.Exists || destination.Length != source.Length) return false;
+                using var sourceStream = File.OpenRead(sourcePath);
+                using var destinationStream = File.OpenRead(destinationPath);
+                if (sourceStream.Length != destinationStream.Length ||
+                    !SHA256.HashData(sourceStream).AsSpan().SequenceEqual(SHA256.HashData(destinationStream)))
+                    return false;
 
                 // Arquivos mutáveis (manifestos) precisam estar pelo menos tão novos quanto a origem.
                 if (source.Extension.Equals(".m3u8", StringComparison.OrdinalIgnoreCase) &&

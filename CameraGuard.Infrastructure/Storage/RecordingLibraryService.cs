@@ -1,4 +1,6 @@
 ﻿using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using CameraGuard.Core.Configuration;
@@ -232,6 +234,9 @@ public sealed class RecordingLibraryService
         // trecho errado mesmo quando a linha do tempo global está correta.
         var sw = Stopwatch.StartNew();
         WritePlayerEvent("playback.window.prepare.start", $"manifest={entry.ManifestPath}; requested={requestedPosition}");
+        var cacheDirectory = GetPlaybackCacheDirectory();
+        Directory.CreateDirectory(cacheDirectory);
+        CleanupOldPlaybackCache(cacheDirectory, GetPlaybackCacheLimitGiB());
         var snapshot = CreatePlaybackWindowSnapshot(entry, clampedPosition, PlaybackWindow);
         try
         {
@@ -292,6 +297,7 @@ public sealed class RecordingLibraryService
             {
                 "-hide_banner", "-loglevel", "error", "-y",
                 "-ss", offsetInsideSegment.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture),
+                "-protocol_whitelist", "file,crypto,data",
                 "-i", segmentSnapshot,
                 "-frames:v", "1",
                 "-vf", "scale=320:-2",
@@ -368,6 +374,217 @@ public sealed class RecordingLibraryService
     }
 
 
+
+// R03: explicit, bounded A-B cut of ONE already prepared epoch/window.
+// No new permission to read HLS roots, other recordings or arbitrary URLs.
+// Cross-window cuts must be requested separately; never silently truncate.
+public async Task<string> ExportMarkedRangeAsync(
+    PreparedPlayback prepared,
+    TimeSpan markA,
+    TimeSpan markB,
+    string destinationPath,
+    CancellationToken cancellationToken = default)
+{
+    ArgumentNullException.ThrowIfNull(prepared);
+    cancellationToken.ThrowIfCancellationRequested();
+    if (string.IsNullOrWhiteSpace(destinationPath))
+        throw new ArgumentException("Escolha o destino do MP4.", nameof(destinationPath));
+    if (markA < TimeSpan.Zero || markB <= markA || markB > prepared.TotalDuration)
+        throw new ArgumentOutOfRangeException(nameof(markB), "Intervalo A-B fora da gravacao.");
+    var clipDuration = markB - markA;
+    if (clipDuration < TimeSpan.FromMilliseconds(200) || clipDuration > TimeSpan.FromMinutes(2))
+        throw new InvalidOperationException("O corte A-B deve ter entre 0,2 e 120 segundos neste ensaio.");
+    if (markA < prepared.WindowStart || markB > prepared.WindowStart + prepared.Duration)
+        throw new InvalidOperationException("O intervalo A-B atravessa janelas/epochs. Nenhum recorte parcial foi gerado; selecione A e B dentro da mesma janela.");
+    if (_ffmpegPath is null || !File.Exists(_ffmpegPath))
+        throw new FileNotFoundException("FFmpeg do CameraGuard indisponivel.");
+
+    var cacheRoot = GetPlaybackCacheDirectory();
+    var source = Path.GetFullPath(prepared.MediaPath);
+    var destination = Path.GetFullPath(destinationPath);
+    if (!IsBelowDirectory(source, cacheRoot) ||
+        !source.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase) ||
+        !File.Exists(source) || new FileInfo(source).Length == 0)
+        throw new InvalidOperationException("A janela de origem nao pertence ao cache privado.");
+    if (!File.Exists(prepared.Entry.ManifestPath) ||
+        !(IsBelowDirectory(prepared.Entry.ManifestPath, _root) ||
+          (_archiveRoot is not null && IsBelowDirectory(prepared.Entry.ManifestPath, _archiveRoot))))
+        throw new InvalidOperationException("A gravação não corresponde ao catalogo autorizado.");
+    if (!Path.GetExtension(destination).Equals(".mp4", StringComparison.OrdinalIgnoreCase) ||
+        IsBelowDirectory(destination, _root) ||
+        (_archiveRoot is not null && IsBelowDirectory(destination, _archiveRoot)) ||
+        IsBelowDirectory(destination, cacheRoot))
+        throw new InvalidOperationException("Selecione um destino MP4 fora das gravacoes e do cache.");
+    var targetDirectory = Path.GetDirectoryName(destination);
+    if (string.IsNullOrWhiteSpace(targetDirectory) || !Directory.Exists(targetDirectory) ||
+        File.Exists(destination) || File.Exists(destination + ".sha256"))
+        throw new IOException("O destino nao existe ou ja esta ocupado. Escolha outro nome.");
+
+    Directory.CreateDirectory(cacheRoot);
+    var clip = Path.Combine(cacheRoot, "abcut_" + Guid.NewGuid().ToString("N") + ".mp4");
+    try
+    {
+        var psi = NewFfmpegProcess();
+        psi.RedirectStandardOutput = false;
+        psi.ArgumentList.Add("-hide_banner");
+        psi.ArgumentList.Add("-nostdin");
+        psi.ArgumentList.Add("-loglevel");
+        psi.ArgumentList.Add("error");
+        psi.ArgumentList.Add("-xerror");
+        psi.ArgumentList.Add("-ss");
+        psi.ArgumentList.Add((markA - prepared.WindowStart).TotalSeconds.ToString("0.000", CultureInfo.InvariantCulture));
+        psi.ArgumentList.Add("-i");
+        psi.ArgumentList.Add(source);
+        psi.ArgumentList.Add("-t");
+        psi.ArgumentList.Add(clipDuration.TotalSeconds.ToString("0.000", CultureInfo.InvariantCulture));
+        psi.ArgumentList.Add("-map");
+        psi.ArgumentList.Add("0:v:0");
+        psi.ArgumentList.Add("-map");
+        psi.ArgumentList.Add("0:a:0?");
+        psi.ArgumentList.Add("-c:v");
+        psi.ArgumentList.Add("libx264");
+        psi.ArgumentList.Add("-preset");
+        psi.ArgumentList.Add("veryfast");
+        psi.ArgumentList.Add("-crf");
+        psi.ArgumentList.Add("20");
+        psi.ArgumentList.Add("-pix_fmt");
+        psi.ArgumentList.Add("yuv420p");
+        psi.ArgumentList.Add("-c:a");
+        psi.ArgumentList.Add("aac");
+        psi.ArgumentList.Add("-b:a");
+        psi.ArgumentList.Add("128k");
+        psi.ArgumentList.Add("-movflags");
+        psi.ArgumentList.Add("+faststart");
+        psi.ArgumentList.Add("-f");
+        psi.ArgumentList.Add("mp4");
+        psi.ArgumentList.Add(clip);
+
+        using var process = new Process { StartInfo = psi };
+        if (!process.Start()) throw new IOException("Nao foi possivel iniciar FFmpeg para A-B.");
+        var errors = process.StandardError.ReadToEndAsync();
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromMinutes(3));
+        try
+        {
+            await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { }
+            try { await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false); } catch { }
+            cancellationToken.ThrowIfCancellationRequested();
+            throw new TimeoutException("Tempo excedido ao preparar o recorte A-B.");
+        }
+        var errorText = await errors.ConfigureAwait(false);
+        if (process.ExitCode != 0 || !File.Exists(clip) || new FileInfo(clip).Length == 0)
+            throw new IOException("Falha no corte A-B. " + FirstMeaningfulLine(errorText));
+
+        // Existing validated copy + receipt pipeline; no overwrite and no write to HLS.
+        var hash = await ExportPreparedWindowAsync(prepared with { MediaPath = clip }, destination, cancellationToken)
+            .ConfigureAwait(false);
+        WritePlayerEvent("player.export.ab.verified", $"A={markA:c}; B={markB:c}; sha256={hash}");
+        return hash;
+    }
+    finally
+    {
+        try { if (File.Exists(clip)) File.Delete(clip); } catch { }
+    }
+}
+
+    // RC: exports only the already prepared, epoch-bounded MP4 playback window.
+    // Never accepts an arbitrary recording source, playlist, or FFmpeg command.
+    public async Task<string> ExportPreparedWindowAsync(
+        PreparedPlayback prepared,
+        string destinationPath,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(prepared);
+        if (string.IsNullOrWhiteSpace(destinationPath))
+            throw new ArgumentException("Escolha o caminho de destino do MP4.", nameof(destinationPath));
+
+        var source = Path.GetFullPath(prepared.MediaPath);
+        var destination = Path.GetFullPath(destinationPath);
+        var cacheRoot = GetPlaybackCacheDirectory();
+        if (!IsBelowDirectory(source, cacheRoot) ||
+            !Path.GetExtension(source).Equals(".mp4", StringComparison.OrdinalIgnoreCase) ||
+            !File.Exists(source) || new FileInfo(source).Length == 0)
+            throw new InvalidOperationException("Janela MP4 de reprodução indisponível no cache privado.");
+        if (!File.Exists(prepared.Entry.ManifestPath) ||
+            !(IsBelowDirectory(prepared.Entry.ManifestPath, _root) ||
+              (_archiveRoot is not null && IsBelowDirectory(prepared.Entry.ManifestPath, _archiveRoot))))
+            throw new InvalidOperationException("A origem da gravação não corresponde ao catálogo autorizado.");
+        if (!Path.GetExtension(destination).Equals(".mp4", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("O arquivo exportado deve ter extensão .mp4.");
+        if (IsBelowDirectory(destination, _root) ||
+            (_archiveRoot is not null && IsBelowDirectory(destination, _archiveRoot)) ||
+            IsBelowDirectory(destination, cacheRoot))
+            throw new InvalidOperationException("Escolha uma pasta de exportação fora das gravações e do cache.");
+
+        var directory = Path.GetDirectoryName(destination);
+        if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory))
+            throw new DirectoryNotFoundException("A pasta de exportação não existe.");
+        var checksumPath = destination + ".sha256";
+        if (File.Exists(destination) || File.Exists(checksumPath))
+            throw new IOException("O MP4 ou seu recibo já existe. Escolha outro nome.");
+
+        var nonce = Guid.NewGuid().ToString("N");
+        var partial = Path.Combine(directory, $".{Path.GetFileName(destination)}.{nonce}.partial");
+        var checksumPartial = partial + ".sha256";
+        try
+        {
+            await using (var input = new FileStream(source, FileMode.Open, FileAccess.Read,
+                FileShare.Read, 1024 * 1024, useAsync: true))
+            await using (var output = new FileStream(partial, FileMode.CreateNew, FileAccess.Write,
+                FileShare.None, 1024 * 1024, useAsync: true))
+            {
+                await input.CopyToAsync(output, cancellationToken);
+                await output.FlushAsync(cancellationToken);
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            string sourceHash, copiedHash;
+            await using (var input = File.OpenRead(source))
+                sourceHash = Convert.ToHexString(await SHA256.HashDataAsync(input, cancellationToken)).ToLowerInvariant();
+            await using (var output = File.OpenRead(partial))
+                copiedHash = Convert.ToHexString(await SHA256.HashDataAsync(output, cancellationToken)).ToLowerInvariant();
+            if (!string.Equals(sourceHash, copiedHash, StringComparison.Ordinal))
+                throw new IOException("O MP4 exportado não passou na conferência SHA-256.");
+
+            // Canonical LF receipt, independent of Windows text newline handling.
+            var receipt = Encoding.ASCII.GetBytes($"{copiedHash}  {Path.GetFileName(destination)}\n");
+            await File.WriteAllBytesAsync(checksumPartial, receipt, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (File.Exists(destination) || File.Exists(checksumPath))
+                throw new IOException("O destino foi ocupado durante a exportação. Escolha outro nome.");
+
+            File.Move(partial, destination); // never overwrite
+            try { File.Move(checksumPartial, checksumPath); }
+            catch
+            {
+                try { File.Delete(destination); } catch { }
+                throw;
+            }
+            WritePlayerEvent("player.export.verified", $"bytes={new FileInfo(destination).Length}; sha256={copiedHash}");
+            return copiedHash;
+        }
+        finally
+        {
+            try { if (File.Exists(partial)) File.Delete(partial); } catch { }
+            try { if (File.Exists(checksumPartial)) File.Delete(checksumPartial); } catch { }
+        }
+    }
+
+
+    private static bool IsBelowDirectory(string candidate, string root)
+    {
+        var relative = Path.GetRelativePath(Path.GetFullPath(root), Path.GetFullPath(candidate));
+        return relative != "." && relative != ".." &&
+               !Path.IsPathRooted(relative) &&
+               !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) &&
+               !relative.StartsWith(".." + Path.AltDirectorySeparatorChar, StringComparison.Ordinal);
+    }
+
+
     private async Task<string> CreateSeekablePlaybackProxyAsync(
         DailyRecordingEntry entry,
         string snapshot,
@@ -380,7 +597,6 @@ public sealed class RecordingLibraryService
 
         var cacheDirectory = GetPlaybackCacheDirectory();
         Directory.CreateDirectory(cacheDirectory);
-        CleanupOldPlaybackCache(cacheDirectory, GetPlaybackCacheLimitGiB());
 
 
         var stamp = File.GetLastWriteTimeUtc(entry.ManifestPath).Ticks;
@@ -405,10 +621,17 @@ public sealed class RecordingLibraryService
         {
             "-hide_banner", "-loglevel", "warning", "-y",
             "-fflags", "+genpts+discardcorrupt",
+            "-protocol_whitelist", "file,crypto,data",
             "-i", snapshot,
             "-map", "0:v:0",
             "-map", "0:a:0?",
-            "-c", "copy",
+            "-c:v", "copy",
+            // Campo R016.13 em gravação capturada: o HLS pode devolver AAC
+            // com PTS inicial deslocado ~10 s. Alinhar áudio por amostras
+            // ao início da janela sem recodificar o vídeo.
+            "-af", "asetpts=N/SR/TB",
+            "-c:a", "aac",
+            "-b:a", "128k",
             "-max_interleave_delta", "0",
             "-avoid_negative_ts", "make_zero",
             "-movflags", "+faststart",
@@ -531,6 +754,7 @@ public sealed class RecordingLibraryService
             foreach (var stale in cached.Reverse())
             {
                 if (cacheBytes <= maxBytes) break;
+                if (stale.LastWriteTimeUtc >= now.AddMinutes(-10)) continue;
                 try
                 {
                     var length = stale.Length;
@@ -602,12 +826,26 @@ public sealed class RecordingLibraryService
         if (string.IsNullOrWhiteSpace(path)) return;
         try
         {
-            if (File.Exists(path))
-                File.Delete(path);
+            var fullPath = Path.GetFullPath(path);
+            // The snapshot and copied media must be inside one unique cache child.
+            var snapshotRoot = Path.GetFullPath(Path.Combine(GetPlaybackCacheDirectory(), "snapshots"));
+            var snapshotDir = Path.GetDirectoryName(fullPath);
+            if (snapshotDir is not null &&
+                string.Equals(Path.GetDirectoryName(snapshotDir), snapshotRoot, StringComparison.OrdinalIgnoreCase) &&
+                Path.GetFileName(snapshotDir).StartsWith("r05-", StringComparison.OrdinalIgnoreCase))
+            {
+                if (Directory.Exists(snapshotDir)) Directory.Delete(snapshotDir, recursive: true);
+            }
+            else if (string.Equals(snapshotDir, snapshotRoot, StringComparison.OrdinalIgnoreCase) &&
+                     File.Exists(fullPath))
+            {
+                // Legacy cache snapshots are cleaned without touching source media.
+                File.Delete(fullPath);
+            }
         }
         catch
         {
-            // Snapshot temporário é best-effort; nunca bloquear playback por cleanup.
+            // Cache cleanup is best effort; never touch any recordings directory.
         }
     }
 
@@ -701,7 +939,7 @@ public sealed class RecordingLibraryService
             $"#EXT-X-TARGETDURATION:{targetDuration}",
             "#EXT-X-MEDIA-SEQUENCE:0",
             "#EXT-X-PLAYLIST-TYPE:VOD",
-            selected[0].MapLine
+            SnapshotMapDirective(entry.DirectoryPath, selected[0].MapLine)
         };
 
 
@@ -710,7 +948,7 @@ public sealed class RecordingLibraryService
             if (segment.ProgramTime is not null)
                 output.Add($"#EXT-X-PROGRAM-DATE-TIME:{segment.ProgramTime.Value:O}");
             output.Add(segment.ExtInfLine);
-            output.Add(segment.UriLine);
+            output.Add(SnapshotFileUri(entry.DirectoryPath, segment.UriLine));
         }
         output.Add("#EXT-X-ENDLIST");
 
@@ -718,10 +956,7 @@ public sealed class RecordingLibraryService
         var actualStart = selected[0].Offset;
         var actualEnd = selected[^1].Offset + selected[^1].Duration;
         var actualDuration = actualEnd - actualStart;
-        var snapshot = Path.Combine(
-            entry.DirectoryPath,
-            $".cameraguard-playback-window-{(long)actualStart.TotalSeconds:000000}.m3u8");
-        File.WriteAllLines(snapshot, output);
+        var snapshot = WriteIsolatedSnapshot(output, "playback");
         return new PlaybackSnapshot(snapshot, actualStart, actualDuration);
     }
 
@@ -750,22 +985,129 @@ public sealed class RecordingLibraryService
             $"#EXT-X-TARGETDURATION:{targetDuration}",
             "#EXT-X-MEDIA-SEQUENCE:0",
             "#EXT-X-PLAYLIST-TYPE:VOD",
-            segment.MapLine
+            SnapshotMapDirective(entry.DirectoryPath, segment.MapLine)
         };
         if (segment.ProgramTime is not null)
             output.Add($"#EXT-X-PROGRAM-DATE-TIME:{segment.ProgramTime.Value:O}");
         output.Add(segment.ExtInfLine);
-        output.Add(segment.UriLine);
+        output.Add(SnapshotFileUri(entry.DirectoryPath, segment.UriLine));
         output.Add("#EXT-X-ENDLIST");
 
 
-        var snapshot = Path.Combine(
-            entry.DirectoryPath,
-            $".cameraguard-thumbnail-{(long)segment.Offset.TotalSeconds:000000}.m3u8");
-        File.WriteAllLines(snapshot, output);
-        return snapshot;
+        return WriteIsolatedSnapshot(output, "thumbnail");
     }
 
+
+    // R05: make self-contained, file://-independent HLS snapshots in the
+    // PRIVATE playback cache only. Never create playlists in recording folders.
+    // Sources were validated by SnapshotFileUri before this method is called.
+    private static string WriteIsolatedSnapshot(IReadOnlyList<string> content, string kind)
+    {
+        var root = Path.Combine(GetPlaybackCacheDirectory(), "snapshots");
+        Directory.CreateDirectory(root);
+        var directory = Path.Combine(root, $"r05-{kind}-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        var snapshot = Path.Combine(directory, "playlist.m3u8");
+        var draft = snapshot + ".partial";
+        const long maximumStagedBytes = 512L * 1024 * 1024;
+        long stagedBytes = 0;
+        var index = 0;
+        var output = new List<string>(content.Count);
+        try
+        {
+            foreach (var line in content)
+            {
+                string? original = null;
+                string? replacementLine = null;
+                string extension = ".m4s";
+                if (line.StartsWith("#EXT-X-MAP:", StringComparison.OrdinalIgnoreCase))
+                {
+                    var map = MapUri.Match(line);
+                    if (!map.Success) throw new InvalidDataException("HLS sem mapa fMP4 válido.");
+                    original = map.Groups["uri"].Value;
+                    extension = ".mp4";
+                }
+                else if (line.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
+                {
+                    original = line;
+                }
+
+                if (original is not null)
+                {
+                    if (!Uri.TryCreate(original, UriKind.Absolute, out var uri) || !uri.IsFile)
+                        throw new InvalidDataException("HLS contém referência de mídia não local.");
+                    var source = Path.GetFullPath(uri.LocalPath);
+                    var info = new FileInfo(source);
+                    if (!info.Exists || info.Length <= 0)
+                        throw new FileNotFoundException("Mídia HLS necessária não encontrada.", source);
+                    if (info.Length > maximumStagedBytes - stagedBytes)
+                        throw new InvalidDataException("Janela HLS excede 512 MiB de staging; exportação bloqueada nesta candidata.");
+                    if (!string.Equals(Path.GetExtension(source), extension, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("Extensão de fragmento HLS incompatível.");
+                    var leaf = $"fragment-{index++:000000}{extension}";
+                    var target = Path.Combine(directory, leaf);
+                    File.Copy(source, target, overwrite: false);
+                    File.SetLastWriteTimeUtc(target, DateTime.UtcNow);
+                    if (new FileInfo(target).Length != info.Length)
+                        throw new IOException("Cópia temporária HLS incompleta.");
+                    stagedBytes += info.Length;
+                    replacementLine = extension == ".mp4"
+                        ? $"#EXT-X-MAP:URI=\"{leaf}\""
+                        : leaf;
+                }
+                output.Add(replacementLine ?? line);
+            }
+            File.WriteAllLines(draft, output, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            File.Move(draft, snapshot);
+            return snapshot;
+        }
+        catch
+        {
+            // Only this new private directory is ever removed.
+            try { Directory.Delete(directory, recursive: true); } catch { }
+            throw;
+        }
+    }
+
+    private static string SnapshotMapDirective(string dayDirectory, string mapLine)
+    {
+        var match = MapUri.Match(mapLine);
+        if (!match.Success || !mapLine.StartsWith("#EXT-X-MAP:", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Manifesto HLS com mapa inválido para prévia isolada.");
+        return $"#EXT-X-MAP:URI=\"{SnapshotFileUri(dayDirectory, match.Groups["uri"].Value)}\"";
+    }
+
+    private static string SnapshotFileUri(string dayDirectory, string reference)
+    {
+        // Reject remote protocols and paths outside the original HLS day directory.
+        // This is scoped to the RC1 candidate: production service stays untouched.
+        if (string.IsNullOrWhiteSpace(reference) || reference.IndexOfAny(['\r', '\n', '\"', '#', '?']) >= 0)
+            throw new InvalidOperationException("Referência HLS inválida para prévia local.");
+        if (Uri.TryCreate(reference, UriKind.Absolute, out var suppliedUri) && !suppliedUri.IsFile)
+            throw new InvalidOperationException("A prévia somente aceita HLS em arquivos locais.");
+        var directory = Path.GetFullPath(dayDirectory);
+        var resolved = ResolvePlaylistPath(directory, reference)
+            ?? throw new InvalidOperationException("Referência HLS não resolvida.");
+        var path = Path.GetFullPath(resolved);
+        if (!path.StartsWith(Path.TrimEndingDirectorySeparator(directory) + Path.DirectorySeparatorChar,
+                StringComparison.OrdinalIgnoreCase) || !File.Exists(path))
+            throw new InvalidOperationException("Referência HLS ausente ou fora da pasta diária.");
+        if (path.IndexOfAny(['\r', '\n', '\"', '#', '?']) >= 0 ||
+            (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+            throw new InvalidOperationException("Arquivo HLS com caracteres ou link incompatíveis com o laboratório.");
+        for (var parent = new DirectoryInfo(Path.GetDirectoryName(path)!); parent is not null; parent = parent.Parent)
+        {
+            if ((parent.Attributes & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidOperationException("Pasta HLS com link/junction não permitido nesta candidata.");
+            if (string.Equals(parent.FullName, directory, StringComparison.OrdinalIgnoreCase)) break;
+        }
+        // FFmpeg's file: protocol treats percent escapes literally on local paths.
+        // New Uri(path) encodes whitespace; decode for the actual native filesystem name.
+        var uri = Uri.UnescapeDataString(new Uri(path, UriKind.Absolute).AbsoluteUri);
+        if (!uri.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Protocolo de mídia não local.");
+        return uri;
+    }
 
     private static IReadOnlyList<HlsSegment> ParseSegments(string manifestPath)
     {

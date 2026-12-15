@@ -8,7 +8,7 @@ public sealed class HistoryForm : Form
 {
     private readonly RecordingLibraryService _library;
     private readonly DataGridView _grid = new();
-    private readonly Button _play = new() { Text = "▶ Reproduzir", Size = new Size(108, 28) };
+    private readonly Button _play = new() { Text = "▶ Player moderno", Size = new Size(145, 28) };
     private readonly Label _playbackStatus = new() { AutoSize = true, ForeColor = UiStyle.Muted, Padding = new Padding(8, 6, 0, 0) };
     private IReadOnlyList<DailyRecordingEntry> _entries = [];
 
@@ -16,7 +16,7 @@ public sealed class HistoryForm : Form
     {
         _library = library;
         Text = "CameraGuard — Gravações";
-        UiStyle.ApplyForm(this, new Size(680, 340), new Size(580, 300));
+        UiStyle.ApplyForm(this, new Size(930, 400), new Size(780, 340));
         StartPosition = FormStartPosition.CenterParent;
 
         _grid.Dock = DockStyle.Fill;
@@ -40,6 +40,9 @@ public sealed class HistoryForm : Form
         UiStyle.StyleButton(_play, primary: true);
         refresh.Click += (_, _) => RefreshList();
         _play.Click += (_, _) => OpenSelectedPlayer();
+        var legacy = new Button { Text = "Player clássico", Size = new Size(112, 28) };
+        UiStyle.StyleButton(legacy, quiet: true);
+        legacy.Click += (_, _) => OpenSelectedLegacyPlayer();
         var folder = new Button { Text = "Abrir pasta", Size = new Size(92, 28) };
         UiStyle.StyleButton(folder);
         folder.Click += (_, _) => OpenSelectedFolder();
@@ -53,10 +56,13 @@ public sealed class HistoryForm : Form
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 40, Padding = new Padding(5), WrapContents = false, BackColor = UiStyle.Background };
         buttons.Controls.Add(refresh);
         buttons.Controls.Add(_play);
+        buttons.Controls.Add(legacy);
         buttons.Controls.Add(folder);
         buttons.Controls.Add(root);
         buttons.Controls.Add(archive);
-        buttons.Controls.Add(_playbackStatus);
+        // Do not put a long status label into the fixed-width button row.
+        // Modern player and classic fallback are both available in this RC.
+        // Status is displayed in the window title after opening.
 
         Controls.Add(_grid);
         Controls.Add(buttons);
@@ -90,13 +96,30 @@ public sealed class HistoryForm : Form
     {
         var entry = Selected();
         if (entry is null) return;
+        try
+        {
+            // WinForms owns the modal WPF window; recorder/catalog are not opened here.
+            var player = new CameraGuardModernPlayerWindow(_library, entry);
+            new System.Windows.Interop.WindowInteropHelper(player).Owner = Handle;
+            player.ShowDialog();
+            _playbackStatus.Text = "Reprodução: Player moderno RC";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, "CameraGuard", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
 
+    private void OpenSelectedLegacyPlayer()
+    {
+        var entry = Selected();
+        if (entry is null) return;
         try
         {
             var player = new CameraGuardPlayerForm(_library, entry);
             player.FormClosed += (_, _) => player.Dispose();
             player.Show(this);
-            _playbackStatus.Text = "Reprodução: CameraGuard Player";
+            _playbackStatus.Text = "Reprodução: CameraGuard Player clássico";
         }
         catch (Exception ex)
         {

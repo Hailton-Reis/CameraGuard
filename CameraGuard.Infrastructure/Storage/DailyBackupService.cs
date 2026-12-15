@@ -35,7 +35,19 @@ public sealed class DailyBackupService
         if (!_settings.BackupEnabled || string.IsNullOrWhiteSpace(_settings.BackupDirectory)) return false;
         if (!DateOnly.TryParseExact(dayKey, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)) return false;
         var archive = GetArchivePath(day);
-        try { return File.Exists(archive) && new FileInfo(archive).Length > 0 && File.Exists(archive + ".sha256"); }
+        try
+        {
+            if (!File.Exists(archive) || !File.Exists(archive + ".sha256")) return false;
+            var expected = File.ReadAllText(archive + ".sha256").Trim();
+            if (expected.Length != 64 || !expected.All(Uri.IsHexDigit)) return false;
+            using var stream = File.OpenRead(archive);
+            if (stream.Length == 0) return false;
+            var actual = Convert.ToHexString(SHA256.HashData(stream));
+            if (!string.Equals(expected, actual, StringComparison.OrdinalIgnoreCase)) return false;
+            stream.Position = 0;
+            using var zip = new ZipArchive(stream, ZipArchiveMode.Read);
+            return zip.Entries.Any(entry => !string.IsNullOrEmpty(entry.Name));
+        }
         catch { return false; }
     }
 

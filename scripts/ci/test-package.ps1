@@ -5,7 +5,9 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
-$version = ([xml](Get-Content (Join-Path $repo 'Directory.Build.props') -Raw)).Project.PropertyGroup.Version
+$properties = ([xml](Get-Content (Join-Path $repo 'Directory.Build.props') -Raw)).Project.PropertyGroup
+$version = $properties.Version
+$releaseVersion = $properties.InformationalVersion
 if ($version -notmatch '^\d+\.\d+\.\d+$' -or $Commit -notmatch '^[0-9a-f]{40}$') {
     throw 'Invalid product version or commit.'
 }
@@ -64,6 +66,7 @@ if ((Test-Path (Join-Path $installDir 'CameraGuard.exe')) -or
 
 [ordered]@{
     version = [string]$version
+    releaseVersion = [string]$releaseVersion
     commit = $Commit
     name = $setup.Name
     size = $setup.Length

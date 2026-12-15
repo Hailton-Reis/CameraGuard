@@ -1,4 +1,5 @@
-﻿using System.Text.Json;
+﻿using System.Security.Cryptography;
+using System.Text.Json;
 using CameraGuard.Core.Configuration;
 using CameraGuard.Infrastructure.Configuration;
 using CameraGuard.Infrastructure.Diagnostics;
@@ -118,7 +119,7 @@ public sealed class StorageRootMigrationService
                 TryDeleteFile(RequestPath);
                 var alreadyCommitted = new StorageRootMigrationResult(
                     DateTimeOffset.UtcNow, CurrentPatch, "PASS", sourceRoot, targetRoot,
-                    0, 0, null, false, null);
+                    0, 0, null, HasContent(Path.Combine(sourceRoot, "Gravacoes")), null);
                 await SaveReportAsync(alreadyCommitted, ct).ConfigureAwait(false);
                 return alreadyCommitted;
             }
@@ -211,28 +212,14 @@ public sealed class StorageRootMigrationService
             catch
             {
                 settings.Storage.RootDirectory = sourceRoot;
-                TryDeleteDirectory(destinationRecordings);
+                // Preserve both copies if persisting settings fails.
                 throw;
             }
 
             TryDeleteFile(RequestPath);
 
-            var cleanupPending = false;
-            if (Directory.Exists(sourceRecordings))
-            {
-                try
-                {
-                    Directory.Delete(sourceRecordings, recursive: true);
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    cleanupPending = true;
-                    await _log.WarningAsync(
-                        "storage.root.migration.cleanup-warning",
-                        "A nova pasta base já foi confirmada, mas a cópia antiga de Gravacoes não pôde ser removida automaticamente.",
-                        new { sourceRecordings, ex.Message }, CancellationToken.None).ConfigureAwait(false);
-                }
-            }
+            // Keep the source available for recovery after changing the active root.
+            var cleanupPending = HasContent(sourceRecordings);
 
             var result = new StorageRootMigrationResult(
                 DateTimeOffset.UtcNow,
@@ -349,9 +336,12 @@ public sealed class StorageRootMigrationService
                 await using (var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1024 * 1024, FileOptions.SequentialScan))
                     await input.CopyToAsync(output, 1024 * 1024, ct).ConfigureAwait(false);
 
-                var copied = new FileInfo(target);
-                if (copied.Length != file.Length)
-                    throw new IOException($"Verificação de tamanho falhou para {file.Name}.");
+                await using var from = File.OpenRead(file.FullName);
+                await using var copied = File.OpenRead(target);
+                var originalHash = await SHA256.HashDataAsync(from, ct).ConfigureAwait(false);
+                var copiedHash = await SHA256.HashDataAsync(copied, ct).ConfigureAwait(false);
+                if (copied.Length != from.Length || !CryptographicOperations.FixedTimeEquals(originalHash, copiedHash))
+                    throw new IOException($"Verificação SHA-256 falhou para {file.Name}.");
                 File.SetLastWriteTimeUtc(target, file.LastWriteTimeUtc);
                 files++;
                 bytes += file.Length;
