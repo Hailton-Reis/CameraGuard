@@ -33,3 +33,13 @@ jobs:
             $file = Get-Item -LiteralPath (Join-Path $publish $name) -ErrorAction Stop
             if ($file.PSIsContainer -or $file.Length -eq 0) { throw "Invalid build output: $name" }
           }
+      - name: Test synthetic recording and clean installation
+        shell: pwsh
+        run: ./scripts/ci/test-package.ps1 -PublishDir "${{ runner.temp }}/CameraGuard-publish" -ArtifactDir "${{ runner.temp }}/CameraGuard-artifact" -Commit "$env:GITHUB_SHA"
+      - name: Store the tested installer and reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: cameraguard-windows-tested
+          path: ${{ runner.temp }}/CameraGuard-artifact/
+          if-no-files-found: error
+          retention-days: 14

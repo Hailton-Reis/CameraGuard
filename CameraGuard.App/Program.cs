@@ -23,8 +23,13 @@ namespace CameraGuard.App;
 internal static class Program
 {
     [STAThread]
-    private static void Main()
+    private static void Main(string[] args)
     {
+        if (args is ["--check-installed-package"])
+        {
+            Environment.ExitCode = InstalledPackageCheck.Run();
+            return;
+        }
         ApplicationConfiguration.Initialize();
         using var single = new SingleInstanceGuard(relaunchGracePeriod: TimeSpan.FromSeconds(5));
         if (!single.IsPrimaryInstance)
