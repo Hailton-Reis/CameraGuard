@@ -54,6 +54,12 @@ foreach ($file in @('CameraGuard.exe', 'CameraGuard.dll', 'schema_R008.sql', 'ff
 }
 $installedApp = Join-Path $installDir 'CameraGuard.exe'
 Invoke-CheckedProcess $installedApp '--check-installed-package'
+$hasBundledGoogleClient = $env:CG_GOOGLE_CLIENT_BUNDLED -eq 'true'
+$googleCheck = Start-Process -FilePath $installedApp -ArgumentList '--check-installed-google-client' -Wait -PassThru
+$expectedGoogleCheckExit = if ($hasBundledGoogleClient) { 0 } else { 78 }
+if ($googleCheck.ExitCode -ne $expectedGoogleCheckExit) {
+    throw "Installed Google client validation failed (exit $($googleCheck.ExitCode))."
+}
 & (Join-Path $repo 'scripts/synthetic-smoke-test.ps1') -PublishDir $PublishDir -DurationSeconds 12 -FragmentSeconds 2 -InstalledApp $installedApp
 $smokeReport = Join-Path $PublishDir 'synthetic-smoke-result.json'
 $smoke = Get-Content -LiteralPath $smokeReport -Raw | ConvertFrom-Json
@@ -95,6 +101,7 @@ Invoke-CheckedProcess (Join-Path $upgradeDir 'unins000.exe') '/VERYSILENT /SUPPR
     name = $setup.Name
     size = $setup.Length
     sha256 = (Get-FileHash -LiteralPath $setup.FullName).Hash.ToLowerInvariant()
+    googleDesktopClientBundled = $hasBundledGoogleClient
     authenticode = (Get-AuthenticodeSignature -LiteralPath $setup.FullName).Status.ToString()
     checks = @('synthetic-hls', 'installed-playback-export', 'clean-install', 'sqlite-schema', 'bundled-ffmpeg', 'uninstall-preserves-data', 'upgrade-from-v0.16.0')
 } | ConvertTo-Json | Set-Content (Join-Path $ArtifactDir 'setup-manifest.json') -Encoding utf8

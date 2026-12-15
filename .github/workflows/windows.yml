@@ -23,7 +23,25 @@ jobs:
       - name: Build solution
         run: dotnet build CameraGuard.sln --configuration Release --no-restore
       - name: Publish Windows x64 application
-        run: dotnet publish CameraGuard.App/CameraGuard.App.csproj --configuration Release --runtime win-x64 --self-contained true --output "${{ runner.temp }}/CameraGuard-publish"
+        shell: pwsh
+        env:
+          GOOGLE_OAUTH_DESKTOP_JSON: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.GOOGLE_OAUTH_DESKTOP_JSON || '' }}
+        run: |
+          $configured = -not [string]::IsNullOrWhiteSpace($env:GOOGLE_OAUTH_DESKTOP_JSON)
+          $client = Join-Path $env:RUNNER_TEMP 'cameraguard-oauth-desktop.json'
+          $properties = @()
+          try {
+            if ($configured) {
+              [IO.File]::WriteAllText($client, $env:GOOGLE_OAUTH_DESKTOP_JSON)
+              $properties += "-p:GoogleOAuthDesktopClientPath=$client"
+            }
+            Remove-Item Env:GOOGLE_OAUTH_DESKTOP_JSON -ErrorAction SilentlyContinue
+            dotnet publish CameraGuard.App/CameraGuard.App.csproj --configuration Release --runtime win-x64 --self-contained true --output "${{ runner.temp }}/CameraGuard-publish" @properties
+            if ($LASTEXITCODE -ne 0) { throw 'CameraGuard publish failed.' }
+          } finally {
+            if ($configured) { Remove-Item -LiteralPath $client -Force -ErrorAction SilentlyContinue }
+          }
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value "CG_GOOGLE_CLIENT_BUNDLED=$($configured.ToString().ToLowerInvariant())"
       - name: Check published application files
         shell: pwsh
         run: |
@@ -36,6 +54,22 @@ jobs:
       - name: Test synthetic recording and clean installation
         shell: pwsh
         run: ./scripts/ci/test-package.ps1 -PublishDir "${{ runner.temp }}/CameraGuard-publish" -ArtifactDir "${{ runner.temp }}/CameraGuard-artifact" -Commit "$env:GITHUB_SHA"
+      - name: Test bundled Google client with synthetic configuration
+        if: env.CG_GOOGLE_CLIENT_BUNDLED == 'false'
+        shell: pwsh
+        run: |
+          $client = Join-Path $env:RUNNER_TEMP 'cameraguard-oauth-fixture.json'
+          $output = Join-Path $env:RUNNER_TEMP 'CameraGuard-oauth-fixture'
+          '{"installed":{"client_id":"0-ci-fixture.apps.googleusercontent.com","client_secret":"test-fixture"}}' |
+            Set-Content -LiteralPath $client -Encoding utf8NoBOM
+          try {
+            dotnet publish CameraGuard.App/CameraGuard.App.csproj --no-restore --configuration Release --runtime win-x64 --self-contained true --output $output "-p:GoogleOAuthDesktopClientPath=$client"
+            if ($LASTEXITCODE -ne 0) { throw 'Google client fixture publish failed.' }
+            $check = Start-Process (Join-Path $output 'CameraGuard.exe') -ArgumentList '--check-installed-google-client' -Wait -PassThru
+            if ($check.ExitCode -ne 0) { throw "Bundled OAuth configuration could not be read (exit $($check.ExitCode))." }
+          } finally {
+            Remove-Item -LiteralPath $client -Force -ErrorAction SilentlyContinue
+          }
       - name: Store the tested installer and reports
         uses: actions/upload-artifact@v4
         with:

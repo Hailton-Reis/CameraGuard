@@ -78,6 +78,9 @@ public sealed class SettingsView : UserControl
     private readonly CheckBox _removeLocalAfterArchive = new() { Text = "Liberar dias antigos do buffer somente após arquivamento confirmado" };
     private readonly NumericUpDown _cloudArchiveBufferGb = new() { Minimum = 2, Maximum = 64, Width = 80 };
     private readonly NumericUpDown _playbackCacheGb = new() { Minimum = 1, Maximum = 20, Width = 80 };
+    private readonly Button _googleAccountButton = new() { Text = "Conectar Google", AutoSize = true };
+    private readonly Label _googleAccountStatus = new() { AutoSize = true, ForeColor = UiStyle.Muted, MaximumSize = new Size(480, 0) };
+    private CancellationTokenSource? _googleLogin;
 
 
     private readonly CheckBox _startWithWindows = new() { Text = "Iniciar com o Windows" };
@@ -124,6 +127,8 @@ public sealed class SettingsView : UserControl
         tabs.TabPages.Add(BuildRecordingTab());
         tabs.TabPages.Add(BuildStorageTab());
         tabs.TabPages.Add(BuildApplicationTab());
+        tabs.Selected += (_, _) => RefreshGoogleAccount();
+        Disposed += (_, _) => _googleLogin?.Cancel();
 
 
         var save = new Button { Text = "Salvar", Width = 92, Height = 28 };
@@ -484,6 +489,14 @@ public sealed class SettingsView : UserControl
 
 
         var grid = NewSettingsGrid();
+        var googleAccount = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
+        UiStyle.StyleButton(_googleAccountButton);
+        _googleAccountButton.Click += async (_, _) => await ChangeGoogleAccountAsync();
+        googleAccount.Controls.Add(_googleAccountButton);
+        googleAccount.Controls.Add(_googleAccountStatus);
+        AddSetting(grid, "Google Drive · recortes", googleAccount);
+        RefreshGoogleAccount();
+
         AddSetting(grid, "Pasta base do CameraGuard", rootPanel);
         AddSetting(grid, "Modo de retenção", _retentionMode);
         AddSetting(grid, "Limite local geral (GB)", _maxLocalGb);
@@ -510,6 +523,66 @@ public sealed class SettingsView : UserControl
         });
         tab.Controls.Add(grid);
         return tab;
+    }
+
+
+    private void RefreshGoogleAccount()
+    {
+        if (_googleLogin is not null || IsDisposed || Disposing) return;
+
+        try
+        {
+            using var drive = new GoogleDriveDirectArchive(string.Empty, _ => { });
+            _googleAccountButton.Enabled = drive.Authorized || drive.ClientConfigured;
+            _googleAccountButton.Text = drive.Authorized ? "Desconectar Google" : "Conectar Google";
+            _googleAccountStatus.Text = drive.Authorized
+                ? "Autorização salva para enviar recortes."
+                : drive.ClientConfigured
+                    ? "Escolha a conta no navegador para autorizar o envio de recortes."
+                    : "O cliente OAuth Desktop ainda precisa ser configurado nesta instalação.";
+        }
+        catch (Exception)
+        {
+            _googleAccountButton.Enabled = false;
+            _googleAccountStatus.Text = "O CameraGuard não conseguiu carregar a configuração da conta Google.";
+        }
+    }
+
+    private async Task ChangeGoogleAccountAsync()
+    {
+        if (_googleLogin is not null)
+        {
+            _googleLogin.Cancel();
+            return;
+        }
+
+        string? feedback = null;
+        try
+        {
+            using var drive = new GoogleDriveDirectArchive(string.Empty, _ => { });
+            if (drive.Authorized)
+            {
+                drive.Disconnect();
+            }
+            else
+            {
+                using var login = new CancellationTokenSource();
+                _googleLogin = login;
+                _googleAccountButton.Text = "Cancelar login";
+                _googleAccountStatus.Text = "Conclua a autorização na janela do Google.";
+                try { await drive.ConnectAsync(login.Token); }
+                catch (OperationCanceledException) when (login.IsCancellationRequested) { feedback = "Login cancelado."; }
+                finally { _googleLogin = null; }
+            }
+        }
+        catch (Exception ex)
+        {
+            feedback = "Não foi possível atualizar a conexão com o Google. " + ex.Message;
+        }
+
+        RefreshGoogleAccount();
+        if (feedback is not null && !IsDisposed && !Disposing)
+            _googleAccountStatus.Text = feedback;
     }
 
 

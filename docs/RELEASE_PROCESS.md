@@ -7,3 +7,9 @@
 5. Conferir que a API `releases/latest` retorna a tag estável e que o instalador tem o nome `CameraGuard-Setup-X.Y.Z-win-x64.exe`, tamanho e digest válidos.
 
 O atualizador consulta o canal estável do GitHub Releases. Ele confere tamanho e SHA-256 do instalador e pede confirmação antes de baixar e instalar. Os comandos locais continuam disponíveis para testes de hardware e diagnóstico.
+
+## Cliente Google Desktop
+
+Configure uma vez o secret de Actions `GOOGLE_OAUTH_DESKTOP_JSON` com o JSON do cliente **Desktop** do projeto Google Cloud do CameraGuard. A compilação oficial na `main` empacota o cliente OAuth para que o usuário possa escolher a conta em **Configurações → Armazenamento → Conectar Google**. O JSON pode ser fornecido ao GitHub por entrada padrão usando `gh secret set GOOGLE_OAUTH_DESKTOP_JSON --repo Hailton-Reis/CameraGuard < caminho-do-json` com uma conta que tenha acesso a secrets do repositório.
+
+Use somente a configuração de um cliente Desktop distribuível. O cliente fica acessível a quem instala o aplicativo. A autorização Google de cada usuário é criada na máquina dele e fica protegida pelo Windows. O workflow de release só aceita pacotes com o cliente incorporado e conferido pelo teste do executável instalado.

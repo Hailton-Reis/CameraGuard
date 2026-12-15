@@ -30,6 +30,13 @@ internal static class Program
             Environment.ExitCode = InstalledPackageCheck.Run();
             return;
         }
+        if (args is ["--check-installed-google-client"])
+        {
+            try { Environment.ExitCode = GoogleDriveDirectArchive.HasBundledClient ? 0 : 78; }
+            catch (InvalidDataException) { Environment.ExitCode = 79; }
+            catch (System.Text.Json.JsonException) { Environment.ExitCode = 79; }
+            return;
+        }
         if (args is ["--check-installed-playback", var fixtureDirectory])
         {
             Environment.ExitCode = InstalledPackageCheck.CheckPlaybackAsync(fixtureDirectory).GetAwaiter().GetResult();

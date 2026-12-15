@@ -69,6 +69,8 @@ jobs:
                   or manifest["name"] != name or installer.stat().st_size != manifest["size"]
                   or set(manifest["checks"]) != expected):
               raise SystemExit("Installer manifest does not match the selected run and tag.")
+          if manifest.get("googleDesktopClientBundled") is not True:
+              raise SystemExit("Configure GOOGLE_OAUTH_DESKTOP_JSON and rerun the Windows build on main.")
           with installer.open("rb") as handle:
               digest = hashlib.file_digest(handle, "sha256").hexdigest()
           if digest != manifest["sha256"]:
