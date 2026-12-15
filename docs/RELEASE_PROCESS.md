@@ -1,32 +1,9 @@
 # Processo de release
 
-## CameraGuard 0.16.0 / R016.13
+1. Integrar o código da versão na branch `main`. Defina `Version` e `InformationalVersion` em `Directory.Build.props` de acordo com a tag pretendida.
+2. Confirmar o sucesso do workflow **Windows build** na `main`. Ele testa o instalador x64 em instalação limpa e em upgrade a partir da v0.16.0, executa a exportação A–B com mídia sintética e confere a preservação dos dados.
+3. Executar **Prepare reviewed Windows release draft** na `main`, informando o ID da execução aprovada e a tag. Use `vX.Y.Z` para estável ou `vX.Y.Z-beta.N` para beta. O workflow confere o commit, o relatório de testes e o SHA-256 antes de anexar o instalador ao rascunho.
+4. Revisar o rascunho, preencher as notas da versão e publicá-lo. Para uma estável, marque-a como a release mais recente.
+5. Conferir que a API `releases/latest` retorna a tag estável e que o instalador tem o nome `CameraGuard-Setup-X.Y.Z-win-x64.exe`, tamanho e digest válidos.
 
-O fluxo oficial de publicação é:
-
-1. Executar `00_BUILD_E_VALIDAR.cmd`.
-2. Confirmar **5/5 Gates PASS**.
-3. Executar `02_GERAR_INSTALADOR.cmd`.
-4. Testar o instalador gerado em uma instalação limpa.
-5. Criar a GitHub Release com tag `v0.16.0`.
-6. Anexar `CameraGuard-Setup-0.16.0-win-x64.exe`.
-7. Executar `04_PREPARAR_RELEASE_GITHUB.cmd` no projeto de desenvolvimento.
-8. Publicar o `stable.json` gerado em `updates/stable.json`.
-9. Validar no aplicativo o fluxo **Verificar → Baixar → Instalar atualização**.
-10. Concluir o teste de perda de internet/Drive e recuperação automática antes de marcar a release como final.
-
-## Segurança do updater
-
-O manifesto de atualização é assinado com RSA. O aplicativo contém somente a chave pública.
-
-A chave privada deve permanecer fora:
-- deste repositório;
-- do Google Drive do projeto;
-- do instalador;
-- do diretório publicado do aplicativo.
-
-O instalador também é validado por tamanho e SHA-256 antes da aplicação.
-
-## Código-fonte
-
-Este repositório está sendo usado inicialmente como canal oficial de distribuição e documentação. A publicação do código-fonte não é necessária para distribuir o instalador.
+O atualizador consulta o canal estável do GitHub Releases. Ele confere tamanho e SHA-256 do instalador e pede confirmação antes de baixar e instalar. Os comandos locais continuam disponíveis para testes de hardware e diagnóstico.

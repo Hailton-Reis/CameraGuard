@@ -1,0 +1,19 @@
+CAMERAGUARD R015 — PRIMEIRO TESTE NO WINDOWS
+
+1. Coloque a pasta SOLUCAO_R015 inteira no notebook.
+2. Tenha um ffmpeg.exe confiável disponível.
+3. Clique duas vezes em 00_BUILD_E_VALIDAR.cmd.
+   - o script audita a solução;
+   - instala o SDK .NET 8.0.425 localmente se necessário;
+   - compila;
+   - publica win-x64 self-contained;
+   - incorpora o ffmpeg.exe informado;
+   - verifica a release;
+   - executa um smoke test HLS/fMP4.
+4. Se tudo mostrar PASS, clique em 01_TESTAR_HARDWARE.cmd.
+5. Só depois de os testes físicos passarem use 02_GERAR_INSTALADOR.cmd.
+
+IMPORTANTE:
+- não utilizar em aula antes de concluir a validação física;
+- o CameraGuard não foi projetado para gravação oculta: LED/estado de gravação devem permanecer visíveis;
+- preserve os relatórios de validação caso algum teste falhe.

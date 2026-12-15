@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <AssemblyName>CameraGuard</AssemblyName>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <RetainVMGarbageCollection>false</RetainVMGarbageCollection>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Perfil de appliance: heap menor em troca de GC um pouco mais frequente.
+         Sem HeapHardLimit para evitar OOM artificial em picos legítimos do player/UI. -->
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\CameraGuard.Core\CameraGuard.Core.csproj" />
+    <ProjectReference Include="..\CameraGuard.Infrastructure\CameraGuard.Infrastructure.csproj" />
+    <ProjectReference Include="..\CameraGuard.Recording\CameraGuard.Recording.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Update="schema_R008.sql" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
