@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b202d">
+  <title>Gravações | CameraGuard</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <link rel="stylesheet" href="./style.css">
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="top-inner">
+      <a class="brand" href="./"><img src="./icon.svg" width="36" height="36" alt="">CameraGuard</a>
+      <button id="install" class="secondary" type="button" hidden>Instalar aplicativo</button>
+    </div>
+  </header>
+  <main>
+    <div class="heading">
+      <div>
+        <h1>Gravações</h1>
+        <p>Abra vídeos salvos no seu dispositivo.</p>
+      </div>
+      <div class="actions">
+        <button id="choose" type="button">Adicionar vídeos</button>
+        <input id="files" type="file" accept="video/*,.mp4,.webm,.mov,.m4v,.mkv,.avi" multiple hidden>
+      </div>
+    </div>
+    <p id="notice" class="notice" role="status" hidden></p>
+    <div class="workspace">
+      <section class="panel recording-list" aria-labelledby="list-title">
+        <div class="panel-heading">
+          <h2 id="list-title">Biblioteca local</h2>
+          <span id="count" aria-live="polite"></span>
+        </div>
+        <p id="empty" class="empty">Escolha os vídeos que quer consultar nesta sessão.</p>
+        <div id="filter" class="filter" hidden>
+          <label for="search">Buscar pelo nome</label>
+          <input type="search" id="search" placeholder="Nome do arquivo">
+        </div>
+        <ul id="recordings" aria-label="Vídeos adicionados"></ul>
+        <p id="no-results" class="empty" hidden>Nenhum vídeo corresponde à busca.</p>
+        <button id="clear" class="secondary clear" type="button" hidden>Limpar lista</button>
+      </section>
+      <section class="panel player" aria-labelledby="player-title">
+        <div class="panel-heading"><h2 id="player-title" tabindex="-1">Reprodução</h2></div>
+        <div id="no-video" class="placeholder">
+          <svg viewBox="0 0 48 48" width="56" height="56" fill="none" aria-hidden="true">
+            <circle cx="24" cy="24" r="21" stroke="currentColor" stroke-width="2"/>
+            <path d="m20 16 12 8-12 8z" fill="currentColor"/>
+          </svg>
+          <p>Selecione um vídeo da biblioteca.</p>
+        </div>
+        <video id="video" controls playsinline preload="metadata" aria-label="Vídeo selecionado" hidden></video>
+        <div id="details" class="details" hidden>
+          <h3 id="file-name"></h3>
+          <p id="file-info"></p>
+          <p id="playback-error" class="notice" role="status" hidden>O navegador não conseguiu reproduzir este vídeo. Tente um MP4 com vídeo H.264 e áudio AAC.</p>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
