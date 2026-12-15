@@ -61,6 +61,7 @@ public sealed class RecordingLibraryService
     private readonly string _root;
     private readonly string? _archiveRoot;
     private readonly string? _ffmpegPath;
+    private readonly string? _playbackCacheDirectory;
     private readonly StorageSettings? _storageSettings;
     public string LastPlaybackMode { get; private set; } = "não iniciado";
 
@@ -69,7 +70,8 @@ public sealed class RecordingLibraryService
         string root,
         string? ffmpegPath = null,
         StorageSettings? storageSettings = null,
-        string? archiveRoot = null)
+        string? archiveRoot = null,
+        string? playbackCacheDirectory = null)
     {
         _root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
         _archiveRoot = string.IsNullOrWhiteSpace(archiveRoot)
@@ -77,6 +79,7 @@ public sealed class RecordingLibraryService
             : Path.TrimEndingDirectorySeparator(Path.GetFullPath(archiveRoot));
         _ffmpegPath = string.IsNullOrWhiteSpace(ffmpegPath) ? null : ffmpegPath;
         _storageSettings = storageSettings;
+        _playbackCacheDirectory = playbackCacheDirectory;
     }
 
 
@@ -686,8 +689,8 @@ public async Task<string> ExportMarkedRangeAsync(
         };
 
 
-    private static string GetPlaybackCacheDirectory()
-        => Path.Combine(
+    private string GetPlaybackCacheDirectory()
+        => _playbackCacheDirectory ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "CameraGuard",
             "playback-cache");
@@ -821,7 +824,7 @@ public async Task<string> ExportMarkedRangeAsync(
     }
 
 
-    private static void TryDeleteSnapshot(string? path)
+    private void TryDeleteSnapshot(string? path)
     {
         if (string.IsNullOrWhiteSpace(path)) return;
         try
@@ -858,7 +861,7 @@ public async Task<string> ExportMarkedRangeAsync(
                   .FirstOrDefault(x => x.Length > 0) ?? string.Empty;
 
 
-    private static PlaybackSnapshot CreatePlaybackWindowSnapshot(
+    private PlaybackSnapshot CreatePlaybackWindowSnapshot(
         DailyRecordingEntry entry,
         TimeSpan requestedPosition,
         TimeSpan maximumWindowLength)
@@ -961,7 +964,7 @@ public async Task<string> ExportMarkedRangeAsync(
     }
 
 
-    private static string CreateThumbnailSnapshot(
+    private string CreateThumbnailSnapshot(
         DailyRecordingEntry entry,
         TimeSpan position,
         out TimeSpan offsetInsideSegment)
@@ -1001,7 +1004,7 @@ public async Task<string> ExportMarkedRangeAsync(
     // R05: make self-contained, file://-independent HLS snapshots in the
     // PRIVATE playback cache only. Never create playlists in recording folders.
     // Sources were validated by SnapshotFileUri before this method is called.
-    private static string WriteIsolatedSnapshot(IReadOnlyList<string> content, string kind)
+    private string WriteIsolatedSnapshot(IReadOnlyList<string> content, string kind)
     {
         var root = Path.Combine(GetPlaybackCacheDirectory(), "snapshots");
         Directory.CreateDirectory(root);

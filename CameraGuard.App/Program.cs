@@ -30,6 +30,11 @@ internal static class Program
             Environment.ExitCode = InstalledPackageCheck.Run();
             return;
         }
+        if (args is ["--check-installed-playback", var fixtureDirectory])
+        {
+            Environment.ExitCode = InstalledPackageCheck.CheckPlaybackAsync(fixtureDirectory).GetAwaiter().GetResult();
+            return;
+        }
         ApplicationConfiguration.Initialize();
         using var single = new SingleInstanceGuard(relaunchGracePeriod: TimeSpan.FromSeconds(5));
         if (!single.IsPrimaryInstance)

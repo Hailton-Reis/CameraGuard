@@ -63,7 +63,7 @@ jobs:
           manifest = json.loads((directory / "setup-manifest.json").read_text(encoding="utf-8-sig"))
           name = f"CameraGuard-Setup-{version[1]}-win-x64.exe"
           installer = directory / name
-          expected = {"synthetic-hls", "clean-install", "sqlite-schema", "bundled-ffmpeg", "uninstall-preserves-data"}
+          expected = {"synthetic-hls", "installed-playback-export", "clean-install", "sqlite-schema", "bundled-ffmpeg", "uninstall-preserves-data"}
           if (manifest["version"] != version[1] or manifest["releaseVersion"] != tag[1:]
                   or manifest["commit"] != commit
                   or manifest["name"] != name or installer.stat().st_size != manifest["size"]
@@ -74,7 +74,7 @@ jobs:
           if digest != manifest["sha256"]:
               raise SystemExit("Installer SHA-256 mismatch.")
           smoke = json.loads((directory / "synthetic-smoke-result.json").read_text(encoding="utf-8-sig"))
-          if smoke["status"] != "PASS":
+          if smoke["status"] != "PASS" or smoke["playbackExport"] != "PASS":
               raise SystemExit("Synthetic HLS report did not pass.")
           checksums = directory / "SHA256SUMS.txt"
           checksums.write_text(f"{digest}  {name}\n")
@@ -83,7 +83,7 @@ jobs:
                            f"Commit: `{commit}`\n\n"
                            f"Execução: {run['html_url']}\n\n"
                            f"Authenticode: `{manifest['authenticode']}`\n\n"
-                           "Testes automatizados: HLS sintético, instalação limpa, SQLite, FFmpeg e preservação dos dados na desinstalação.\n")
+                           "Testes automatizados: HLS sintético, exportação do recorte A–B pelo app instalado, instalação limpa, SQLite, FFmpeg e preservação dos dados na desinstalação.\n")
           print(github("release", "create", tag, str(installer), str(checksums),
                        str(directory / "setup-manifest.json"), str(directory / "synthetic-smoke-result.json"),
                        "--repo", repo, "--target", commit, "--draft", "--prerelease",

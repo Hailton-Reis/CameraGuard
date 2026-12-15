@@ -25,12 +25,7 @@ New-Item -ItemType Directory -Path $ffmpegBin | Out-Null
 $ffmpegRoot = Join-Path $unpacked 'ffmpeg-8.0.1-essentials_build'
 Copy-Item (Join-Path $ffmpegRoot 'bin/ffmpeg.exe') $ffmpegBin
 Copy-Item (Join-Path $ffmpegRoot 'LICENSE') $ffmpegBin
-& (Join-Path $repo 'scripts/synthetic-smoke-test.ps1') -PublishDir $PublishDir -DurationSeconds 12 -FragmentSeconds 2
-$smokeReport = Join-Path $PublishDir 'synthetic-smoke-result.json'
-$smoke = Get-Content -LiteralPath $smokeReport -Raw | ConvertFrom-Json
-if ($smoke.status -ne 'PASS') { throw 'Synthetic playback report did not pass.' }
 New-Item -ItemType Directory -Path $ArtifactDir | Out-Null
-Move-Item -LiteralPath $smokeReport -Destination $ArtifactDir
 
 $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
 if (-not (Test-Path -LiteralPath $iscc)) {
@@ -57,7 +52,15 @@ foreach ($file in @('CameraGuard.exe', 'CameraGuard.dll', 'schema_R008.sql', 'ff
         throw "Installed file differs from build: $file"
     }
 }
-Invoke-CheckedProcess (Join-Path $installDir 'CameraGuard.exe') '--check-installed-package'
+$installedApp = Join-Path $installDir 'CameraGuard.exe'
+Invoke-CheckedProcess $installedApp '--check-installed-package'
+& (Join-Path $repo 'scripts/synthetic-smoke-test.ps1') -PublishDir $PublishDir -DurationSeconds 12 -FragmentSeconds 2 -InstalledApp $installedApp
+$smokeReport = Join-Path $PublishDir 'synthetic-smoke-result.json'
+$smoke = Get-Content -LiteralPath $smokeReport -Raw | ConvertFrom-Json
+if ($smoke.status -ne 'PASS' -or $smoke.playbackExport -ne 'PASS') {
+    throw 'Synthetic playback and A–B export report did not pass.'
+}
+Move-Item -LiteralPath $smokeReport -Destination $ArtifactDir
 Invoke-CheckedProcess (Join-Path $installDir 'unins000.exe') '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
 if ((Test-Path (Join-Path $installDir 'CameraGuard.exe')) -or
     (Get-FileHash -LiteralPath $testData).Hash -ne $dataHash) {
@@ -72,5 +75,5 @@ if ((Test-Path (Join-Path $installDir 'CameraGuard.exe')) -or
     size = $setup.Length
     sha256 = (Get-FileHash -LiteralPath $setup.FullName).Hash.ToLowerInvariant()
     authenticode = (Get-AuthenticodeSignature -LiteralPath $setup.FullName).Status.ToString()
-    checks = @('synthetic-hls', 'clean-install', 'sqlite-schema', 'bundled-ffmpeg', 'uninstall-preserves-data')
+    checks = @('synthetic-hls', 'installed-playback-export', 'clean-install', 'sqlite-schema', 'bundled-ffmpeg', 'uninstall-preserves-data')
 } | ConvertTo-Json | Set-Content (Join-Path $ArtifactDir 'setup-manifest.json') -Encoding utf8

@@ -1,7 +1,8 @@
 ﻿param(
   [string]$PublishDir = "$(Join-Path $PSScriptRoot '..\publish')",
   [int]$DurationSeconds = 120,
-  [int]$FragmentSeconds = 10
+  [int]$FragmentSeconds = 10,
+  [string]$InstalledApp
 )
 $ErrorActionPreference = 'Stop'
 $ffmpeg = Join-Path $PublishDir 'ffmpeg\ffmpeg.exe'
@@ -45,7 +46,22 @@ try {
   $count = $segments.Count
   $expectedMin = [Math]::Max(1, [Math]::Floor($DurationSeconds / $FragmentSeconds))
   if ($count -lt $expectedMin) { throw "Quantidade de fragments inesperada: $count" }
-  [pscustomobject]@{ status='PASS'; durationSeconds=$DurationSeconds; fragmentSeconds=$FragmentSeconds; fragments=$count; generatedAt=(Get-Date).ToString('o') } |
+  $playbackExport = 'NOT_RUN'
+  if ($InstalledApp) {
+    $fixtures = Join-Path $work 'recordings'
+    New-Item -ItemType Directory -Path $fixtures | Out-Null
+    Copy-Item -LiteralPath $manifest -Destination (Join-Path $fixtures 'ASSISTIR_DIA_02-01-2020.m3u8')
+    Copy-Item -LiteralPath (@($init) + @($segments.FullName)) -Destination $fixtures
+    $process = Start-Process -FilePath $InstalledApp -ArgumentList ('--check-installed-playback "' + $work + '"') -Wait -PassThru
+    if ($process.ExitCode -ne 0) { throw "Installed playback/export check failed (exit $($process.ExitCode))." }
+
+    $clip = Join-Path $work 'recorte.mp4'
+    & $ffmpeg -hide_banner -loglevel error -xerror -i $clip -map '0:v:0' -map '0:a:0' -f null -
+    if ($LASTEXITCODE -ne 0) { throw 'The installed app did not export decodable audio and video.' }
+    $playbackExport = 'PASS'
+  }
+
+  [pscustomobject]@{ status='PASS'; durationSeconds=$DurationSeconds; fragmentSeconds=$FragmentSeconds; fragments=$count; playbackExport=$playbackExport; generatedAt=(Get-Date).ToString('o') } |
     ConvertTo-Json | Set-Content (Join-Path $PublishDir 'synthetic-smoke-result.json') -Encoding UTF8
   Write-Host "CameraGuard synthetic smoke: PASS ($count fragments)" -ForegroundColor Green
 }
