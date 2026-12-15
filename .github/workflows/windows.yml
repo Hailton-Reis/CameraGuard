@@ -1,0 +1,35 @@
+name: Windows build
+
+on:
+  push:
+    branches: [main, ci/windows-build]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Restore solution
+        run: dotnet restore CameraGuard.sln
+      - name: Build solution
+        run: dotnet build CameraGuard.sln --configuration Release --no-restore
+      - name: Publish Windows x64 application
+        run: dotnet publish CameraGuard.App/CameraGuard.App.csproj --configuration Release --runtime win-x64 --self-contained true --output "${{ runner.temp }}/CameraGuard-publish"
+      - name: Check published application files
+        shell: pwsh
+        run: |
+          $publish = Join-Path $env:RUNNER_TEMP 'CameraGuard-publish'
+          foreach ($name in @('CameraGuard.exe', 'CameraGuard.dll', 'CameraGuard.Recording.dll',
+                              'CameraGuard.Infrastructure.dll', 'schema_R008.sql', 'hostfxr.dll')) {
+            $file = Get-Item -LiteralPath (Join-Path $publish $name) -ErrorAction Stop
+            if ($file.PSIsContainer -or $file.Length -eq 0) { throw "Invalid build output: $name" }
+          }
