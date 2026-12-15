@@ -63,7 +63,7 @@ jobs:
           manifest = json.loads((directory / "setup-manifest.json").read_text(encoding="utf-8-sig"))
           name = f"CameraGuard-Setup-{version[1]}-win-x64.exe"
           installer = directory / name
-          expected = {"synthetic-hls", "installed-playback-export", "clean-install", "sqlite-schema", "bundled-ffmpeg", "uninstall-preserves-data", "upgrade-from-v0.16.0"}
+          expected = {"synthetic-hls", "installed-playback-export", "clean-install", "sqlite-schema", "bundled-ffmpeg", "uninstall-preserves-data", "upgrade-from-v0.16.0", "update-installer-staging"}
           if (manifest["version"] != version[1] or manifest["releaseVersion"] != tag[1:]
                   or manifest["commit"] != commit
                   or manifest["name"] != name or installer.stat().st_size != manifest["size"]

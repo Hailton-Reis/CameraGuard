@@ -1,6 +1,10 @@
 using System.Diagnostics;
+using System.Net;
+using System.Net.Http;
 using System.Security.Cryptography;
+using CameraGuard.Infrastructure.Diagnostics;
 using CameraGuard.Infrastructure.Storage;
+using CameraGuard.Infrastructure.Updates;
 using Microsoft.Data.Sqlite;
 
 namespace CameraGuard.App;
@@ -39,6 +43,42 @@ internal static class InstalledPackageCheck
             Console.Error.WriteLine(error);
             return 77;
         }
+    }
+
+    public static async Task<int> CheckUpdateStagingAsync()
+    {
+        var scratch = Directory.CreateTempSubdirectory("CameraGuard-update-check-");
+        try
+        {
+            var payload = "CameraGuard installer fixture"u8.ToArray();
+            var digest = Convert.ToHexString(SHA256.HashData(payload)).ToLowerInvariant();
+            using var logger = new JsonLineAppLogger(Path.Combine(scratch.FullName, "logs"));
+            using var updates = new UpdateChannelService(scratch.FullName, "0.16.0", "CI", logger,
+                new UpdateFixtureHandler(payload));
+            var release = new UpdateRelease("0.17.1", "v0.17.1", DateTimeOffset.UtcNow.ToString("O"),
+                $"https://github.com/{UpdateChannelService.Repository}/releases/download/v0.17.1/CameraGuard-Setup-0.17.1-win-x64.exe",
+                digest, payload.Length, null, new UpdateRollbackPolicy());
+
+            var staged = await updates.StageAsync(release);
+            var reused = await updates.StageAsync(release);
+            var bytes = await File.ReadAllBytesAsync(reused.PackagePath);
+            return staged.PackagePath == reused.PackagePath && staged.Sha256 == digest &&
+                File.Exists(staged.StatePath) && bytes.SequenceEqual(payload) &&
+                !Directory.EnumerateFiles(Path.GetDirectoryName(staged.PackagePath)!, "*.partial").Any()
+                ? 0 : 80;
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine(error);
+            return 81;
+        }
+        finally { scratch.Delete(recursive: true); }
+    }
+
+    private sealed class UpdateFixtureHandler(byte[] payload) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(payload) });
     }
 
     public static int Run()

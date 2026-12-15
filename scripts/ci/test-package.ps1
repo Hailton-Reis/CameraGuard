@@ -54,6 +54,7 @@ foreach ($file in @('CameraGuard.exe', 'CameraGuard.dll', 'schema_R008.sql', 'ff
 }
 $installedApp = Join-Path $installDir 'CameraGuard.exe'
 Invoke-CheckedProcess $installedApp '--check-installed-package'
+Invoke-CheckedProcess $installedApp '--check-installed-update-staging'
 $hasBundledGoogleClient = $env:CG_GOOGLE_CLIENT_BUNDLED -eq 'true'
 $googleCheck = Start-Process -FilePath $installedApp -ArgumentList '--check-installed-google-client' -Wait -PassThru
 $expectedGoogleCheckExit = if ($hasBundledGoogleClient) { 0 } else { 78 }
@@ -103,5 +104,5 @@ Invoke-CheckedProcess (Join-Path $upgradeDir 'unins000.exe') '/VERYSILENT /SUPPR
     sha256 = (Get-FileHash -LiteralPath $setup.FullName).Hash.ToLowerInvariant()
     googleDesktopClientBundled = $hasBundledGoogleClient
     authenticode = (Get-AuthenticodeSignature -LiteralPath $setup.FullName).Status.ToString()
-    checks = @('synthetic-hls', 'installed-playback-export', 'clean-install', 'sqlite-schema', 'bundled-ffmpeg', 'uninstall-preserves-data', 'upgrade-from-v0.16.0')
+    checks = @('synthetic-hls', 'installed-playback-export', 'clean-install', 'sqlite-schema', 'bundled-ffmpeg', 'uninstall-preserves-data', 'upgrade-from-v0.16.0', 'update-installer-staging')
 } | ConvertTo-Json | Set-Content (Join-Path $ArtifactDir 'setup-manifest.json') -Encoding utf8
