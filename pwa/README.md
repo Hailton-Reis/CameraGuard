@@ -6,7 +6,7 @@ Nos arquivos atuais, o calendário usa a data de envio ao Drive e marca esse hor
 
 ## Acompanhar a demonstração pelo GitHub Pages
 
-Em **Settings → Pages**, selecione **GitHub Actions** em **Source**. A branch `feat/pwa-consulta` publica a demonstração em `https://hailton-reis.github.io/CameraGuard/preview/` a cada push que altera a PWA. Há um atraso enquanto o GitHub testa e publica. A demonstração verifica mudanças a cada 30 segundos com a aba ativa e recarrega quando a versão nova está pronta. Se o ambiente `github-pages` estiver limitado à `main`, adicione `feat/pwa-consulta` em **Settings → Environments → github-pages → Deployment branches and tags**.
+Em **Settings → Pages**, selecione **GitHub Actions** em **Source**. A branch `feat/pwa-consulta` publica a demonstração em `https://hailton-reis.github.io/CameraGuard/preview/` a cada push que altera a PWA. Há um atraso enquanto o GitHub testa e publica. A demonstração verifica mudanças a cada 30 segundos com a aba ativa e recarrega quando a versão nova está pronta. A branch de desenvolvimento dispara o workflow **Publish CameraGuard PWA preview from main**. Ele publica a partir da `main` para respeitar a regra do ambiente `github-pages`.
 
 A demonstração usa gravações fictícias para experimentar o calendário e o player. Para habilitar **Conectar Google** no Pages, cadastre somente o ID público do cliente Web na variável de Actions `GOOGLE_OAUTH_WEB_CLIENT_ID`. A validação com gravações particulares usa o cliente OAuth Web do projeto `cameraguard-515716`, com `https://hailton-reis.github.io` cadastrada como origem JavaScript e uma conta de teste enquanto o projeto Google estiver em teste.
 
