@@ -1,0 +1,17 @@
+**/bin/
+**/obj/
+.vs/
+publish/
+installer-output/
+artifacts/
+Gravacoes/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+catalog.db*
+client_secret*.json
+oauth_desktop_client.json
+*.dpapi
+*.pfx
+*.p12
+*.pem

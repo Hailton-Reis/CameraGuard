@@ -8,21 +8,9 @@ Aplicativo leve de vigilância para Windows, voltado a **gravação contínua de
 
 ## Download
 
-A versão pública atual é **CameraGuard v0.16.0 — R016.13**.
+**[Baixar a versão estável mais recente](https://github.com/Hailton-Reis/CameraGuard/releases/latest)**
 
-**[Baixar a versão mais recente](https://github.com/Hailton-Reis/CameraGuard/releases/latest)**
-
-Instalador oficial:
-
-```text
-CameraGuard-Setup-0.16.0-win-x64.exe
-```
-
-SHA-256 da v0.16.0:
-
-```text
-a18e0476abb98e8412b584b30d9ff7d8b750d9cd7eb125d0c74571fdc80faad7
-```
+Em **Assets**, escolha o instalador `CameraGuard-Setup-<versão>-win-x64.exe`. A página da release informa o SHA-256 do instalador.
 
 > O instalador atual ainda não possui assinatura Authenticode. Por isso, o Windows SmartScreen pode exibir um aviso em alguns computadores. Sempre baixe o CameraGuard pela página oficial de Releases deste repositório.
 
@@ -55,7 +43,7 @@ Em cenários educacionais, especialmente quando houver crianças, o CameraGuard 
 
 | Plataforma | Estado |
 |---|---|
-| **Windows 10/11 x64** | ✅ **Disponível — v0.16.0** |
+| **Windows 10/11 x64** | ✅ **Disponível** |
 | **Windows ARM64** | 🧭 Em breve |
 | **Linux (Flatpak)** | 🧭 Planejado |
 | **macOS** | 🧭 Planejado |
@@ -257,7 +245,7 @@ Também estão sendo estudados novos recursos de segurança e auditoria para uso
 
 ## Status do projeto
 
-**v0.16.0 / R016.13 — primeira release pública estável.**
+**Windows x64 disponível no canal estável do GitHub Releases.**
 
 As próximas versões continuarão priorizando:
 
