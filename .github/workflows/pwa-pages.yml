@@ -30,6 +30,8 @@ jobs:
       - name: Test the recording calendar
         run: TZ=UTC node --test scripts/ci/test-pwa-catalog.mjs
       - name: Build an isolated preview with example recordings
+        env:
+          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_OAUTH_WEB_CLIENT_ID }}
         run: |
           mkdir -p site
           cp -R pwa site/preview
@@ -37,11 +39,15 @@ jobs:
           import json
           import os
           import pathlib
+          import re
 
           preview = pathlib.Path("site/preview")
           revision = json.dumps(os.environ["GITHUB_SHA"])
+          client_id = os.environ["GOOGLE_CLIENT_ID"].strip()
+          if client_id and not re.fullmatch(r"[0-9]+-[A-Za-z0-9_-]+\.apps\.googleusercontent\.com", client_id):
+              raise SystemExit("GOOGLE_OAUTH_WEB_CLIENT_ID must contain the public Google Web client ID.")
           (preview / "config.js").write_text(
-              "export const googleClientId = '';\nexport const previewMode = true;\n", encoding="utf-8"
+              f"export const googleClientId = {json.dumps(client_id)};\nexport const previewMode = true;\n", encoding="utf-8"
           )
           worker = preview / "sw.js"
           source = worker.read_text(encoding="utf-8")

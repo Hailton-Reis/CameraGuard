@@ -21,6 +21,7 @@ let month = new Date(day.getFullYear(), day.getMonth(), 1);
 let selected;
 let initialPosition;
 let installPrompt;
+let demoActive = false;
 
 function setNotice(message = '') {
   const notice = byId('notice');
@@ -54,7 +55,8 @@ function endSession(message) {
   byId('sign-out').hidden = true;
   byId('login').hidden = false;
   connect.disabled = !oauth;
-  setNotice(message);
+  if (previewMode) showPreview();
+  if (message) setNotice(message);
 }
 
 function renderCalendar() {
@@ -99,7 +101,7 @@ function updatePosition() {
 }
 
 function selectVideo(file, offset) {
-  if (!previewMode && !navigator.serviceWorker.controller) {
+  if (!demoActive && !navigator.serviceWorker.controller) {
     setNotice('O player ainda está inicializando. Tente selecionar o vídeo novamente.');
     return;
   }
@@ -110,7 +112,7 @@ function selectVideo(file, offset) {
     selected = file;
     initialPosition = offset;
     video.setAttribute('aria-label', file.name);
-    video.src = previewMode ? './demo.mp4' : `./private-media/${encodeURIComponent(file.id)}`;
+    video.src = demoActive ? './demo.mp4' : `./private-media/${encodeURIComponent(file.id)}`;
     video.hidden = false;
     byId('no-video').hidden = true;
     byId('details').hidden = false;
@@ -118,7 +120,7 @@ function selectVideo(file, offset) {
     byId('file-info').textContent = file.captured
       ? `Gravado às ${formatTime(file.start)}`
       : `Enviado ao Drive às ${formatTime(file.start)}`;
-    byId('drive-link').hidden = previewMode;
+    byId('drive-link').hidden = demoActive;
     byId('drive-link').href = `https://drive.google.com/file/d/${encodeURIComponent(file.id)}/view`;
     updatePosition();
     renderDay();
@@ -195,6 +197,8 @@ function showLibrary(files) {
 }
 
 function showPreview() {
+  demoActive = true;
+  byId('preview-connect').hidden = false;
   const today = new Date();
   const sample = (daysAgo, hour, minute, name) => ({
     id: `demo-${daysAgo}-${hour}`, name, captured: true, duration: 8,
@@ -209,6 +213,21 @@ function showPreview() {
   ]);
   setNotice('Demonstração do CameraGuard com gravações fictícias.');
 }
+
+byId('preview-connect').addEventListener('click', () => {
+  if (!oauth) {
+    setNotice('A demonstração já está disponível. O login Google ainda está em configuração.');
+    return;
+  }
+
+  demoActive = false;
+  clearPlayer();
+  byId('preview-connect').hidden = true;
+  byId('workspace').hidden = true;
+  byId('login').hidden = false;
+  connect.focus();
+  setNotice();
+});
 
 connect.addEventListener('click', async () => {
   connect.disabled = true;
@@ -253,7 +272,7 @@ video.addEventListener('loadedmetadata', () => {
 video.addEventListener('timeupdate', updatePosition);
 video.addEventListener('error', () => {
   if (selected && video.error) {
-    setNotice(previewMode ? 'Não foi possível reproduzir o vídeo de demonstração.' :
+    setNotice(demoActive ? 'Não foi possível reproduzir o vídeo de demonstração.' :
       'Não foi possível reproduzir este vídeo. Você pode abrir o arquivo no Google Drive.');
   }
 });
@@ -309,10 +328,9 @@ async function start() {
       setInterval(() => {
         if (document.visibilityState === 'visible') registration.update().catch(() => {});
       }, 30000);
-      return;
     }
     if (!googleClientId) {
-      setNotice('O login Google aguarda a configuração do cliente OAuth Web.');
+      if (!previewMode) setNotice('O login Google aguarda a configuração do cliente OAuth Web.');
       return;
     }
     oauth = await loadGoogle();
