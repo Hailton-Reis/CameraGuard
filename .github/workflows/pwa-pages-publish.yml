@@ -39,9 +39,14 @@ jobs:
           client_id = os.environ["GOOGLE_CLIENT_ID"].strip()
           if client_id and not re.fullmatch(r"[0-9]+-[A-Za-z0-9_-]+\.apps\.googleusercontent\.com", client_id):
               raise SystemExit("GOOGLE_OAUTH_WEB_CLIENT_ID must contain the public Google Web client ID.")
-          (preview / "config.js").write_text(
-              f"export const googleClientId = {json.dumps(client_id)};\nexport const previewMode = true;\n", encoding="utf-8"
-          )
+          config = preview / "config.js"
+          if client_id:
+              config.write_text(
+                  f"export const googleClientId = {json.dumps(client_id)};\nexport const previewMode = true;\n", encoding="utf-8"
+              )
+          else:
+              source = config.read_text(encoding="utf-8")
+              config.write_text(source.replace("export const previewMode = false;", "export const previewMode = true;"), encoding="utf-8")
           worker = preview / "sw.js"
           source = worker.read_text(encoding="utf-8")
           source = source.replace("const buildRevision = 'local';", f"const buildRevision = {revision};")
