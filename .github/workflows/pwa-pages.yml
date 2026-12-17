@@ -1,0 +1,48 @@
+name: Deploy CameraGuard PWA to GitHub Pages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: cameraguard-pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test the recording calendar
+        run: TZ=UTC node --test scripts/ci/test-pwa-catalog.mjs
+      - uses: actions/configure-pages@v5
+      - name: Configure the public Google OAuth Web client ID
+        env:
+          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_OAUTH_WEB_CLIENT_ID }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+          import re
+
+          client_id = os.environ["GOOGLE_CLIENT_ID"].strip()
+          if not re.fullmatch(r"[0-9]+-[A-Za-z0-9_-]+\.apps\.googleusercontent\.com", client_id):
+              raise SystemExit("Configure the public OAuth Web client ID in GOOGLE_OAUTH_WEB_CLIENT_ID.")
+          pathlib.Path("pwa/config.js").write_text(
+              f"export const googleClientId = {json.dumps(client_id)};\n", encoding="utf-8"
+          )
+          PY
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: pwa
+      - uses: actions/deploy-pages@v4
+        id: deployment
