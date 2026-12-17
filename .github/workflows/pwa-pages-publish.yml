@@ -1,0 +1,72 @@
+name: Publish CameraGuard PWA preview from main
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cameraguard-pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/pwa-consulta
+          persist-credentials: false
+      - name: Test the recording calendar
+        run: TZ=UTC node --test scripts/ci/test-pwa-catalog.mjs
+      - name: Build an isolated preview with example recordings
+        env:
+          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_OAUTH_WEB_CLIENT_ID }}
+        run: |
+          mkdir -p site
+          cp -R pwa site/preview
+          python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+          import re
+          import subprocess
+
+          preview = pathlib.Path("site/preview")
+          revision = json.dumps(subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip())
+          client_id = os.environ["GOOGLE_CLIENT_ID"].strip()
+          if client_id and not re.fullmatch(r"[0-9]+-[A-Za-z0-9_-]+\.apps\.googleusercontent\.com", client_id):
+              raise SystemExit("GOOGLE_OAUTH_WEB_CLIENT_ID must contain the public Google Web client ID.")
+          (preview / "config.js").write_text(
+              f"export const googleClientId = {json.dumps(client_id)};\nexport const previewMode = true;\n", encoding="utf-8"
+          )
+          worker = preview / "sw.js"
+          source = worker.read_text(encoding="utf-8")
+          source = source.replace("const buildRevision = 'local';", f"const buildRevision = {revision};")
+          source = source.replace("const previewMode = false;", "const previewMode = true;")
+          worker.write_text(source, encoding="utf-8")
+          pathlib.Path("site/index.html").write_text(
+              '<!doctype html><html lang="pt-BR"><title>CameraGuard</title>'
+              '<meta http-equiv="refresh" content="0; URL=./preview/">'
+              '<a href="./preview/">Abrir demonstração do CameraGuard</a></html>\n', encoding="utf-8"
+          )
+          PY
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}preview/
+    steps:
+      - uses: actions/configure-pages@v5
+      - uses: actions/deploy-pages@v4
+        id: deployment
