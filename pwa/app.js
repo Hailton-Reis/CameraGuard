@@ -4,6 +4,9 @@ import { dayBounds, formatDay, formatMonth, formatPosition, formatTime, recordin
 
 const byId = (id) => document.getElementById(id);
 const connect = byId('connect');
+const syncButton = byId('sync-button');
+const syncLabel = byId('sync-label');
+const shortClock = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' });
 const video = byId('video');
 const calendar = byId('calendar');
 const timeline = byId('timeline');
@@ -14,6 +17,7 @@ playhead.setAttribute('aria-hidden', 'true');
 let oauth;
 let session;
 let expiryTimer;
+let syncTimer;
 let request;
 let recordings = [];
 let day = new Date();
@@ -45,7 +49,12 @@ function clearPlayer() {
 function endSession(message) {
   request?.abort();
   clearTimeout(expiryTimer);
+  clearInterval(syncTimer);
+  request = undefined;
   session = undefined;
+  byId('sync').hidden = true;
+  byId('sync-time').textContent = '';
+  setSyncBusy(false);
   recordings = [];
   clearPlayer();
   calendar.replaceChildren();
@@ -112,6 +121,8 @@ function selectVideo(file, offset) {
     selected = file;
     initialPosition = offset;
     video.setAttribute('aria-label', file.name);
+    if (demoActive) video.poster = './demo-poster.jpg';
+    else video.removeAttribute('poster');
     video.src = demoActive ? './demo.mp4' : `./private-media/${encodeURIComponent(file.id)}`;
     video.hidden = false;
     byId('no-video').hidden = true;
@@ -140,6 +151,7 @@ function renderDay() {
   list.replaceChildren();
   byId('day-label').textContent = formatDay(day);
   byId('empty').hidden = files.length > 0;
+  byId('video-count').textContent = files.length ? String(files.length) : '';
   byId('date-note').hidden = files.every((file) => file.captured);
 
   for (const file of files) {
@@ -167,13 +179,20 @@ function renderDay() {
 
     const row = document.createElement('li');
     const button = document.createElement('button');
+    const icon = document.createElement('span');
+    icon.className = 'recording-icon';
+    icon.setAttribute('aria-hidden', 'true');
+    icon.innerHTML = '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/></svg>';
+    const label = document.createElement('span');
     const name = document.createElement('strong');
     const details = document.createElement('span');
     button.type = 'button';
     button.setAttribute('aria-pressed', String(selected === file));
     name.textContent = file.name;
     details.textContent = `${file.captured ? 'Gravado' : 'Enviado'} às ${time}${file.duration ? ` · ${formatPosition(file.duration)}` : ''}`;
-    button.append(name, details);
+    details.className = 'recording-info';
+    label.append(name, details);
+    button.append(icon, label);
     button.addEventListener('click', () => {
       selectVideo(file, Math.max(0, (start - file.start) / 1000));
       const title = byId('player-title');
@@ -186,19 +205,75 @@ function renderDay() {
   timeline.append(playhead);
 }
 
-function showLibrary(files) {
+function showLibrary(files, jumpToLatest = true) {
   recordings = files.sort((first, second) => first.start - second.start);
-  day = new Date(recordings.at(-1)?.start ?? Date.now());
-  month = new Date(day.getFullYear(), day.getMonth(), 1);
+  if (jumpToLatest) {
+    day = new Date(recordings.at(-1)?.start ?? Date.now());
+    month = new Date(day.getFullYear(), day.getMonth(), 1);
+  }
+
+  if (selected) {
+    const updated = recordings.find((file) => file.id === selected.id);
+    if (updated) {
+      updated.duration ||= selected.duration;
+      selected = updated;
+    } else {
+      clearPlayer();
+    }
+  }
+
   byId('login').hidden = true;
   byId('workspace').hidden = false;
   renderCalendar();
   renderDay();
 }
 
+function setSyncBusy(busy) {
+  syncButton.disabled = busy;
+  syncButton.setAttribute('aria-busy', String(busy));
+  syncLabel.textContent = busy ? 'Atualizando…' : 'Atualizar do Drive';
+}
+
+async function syncLibrary({ background = false } = {}) {
+  if (!session || request) return;
+  const currentSession = session;
+  const currentRequest = new AbortController();
+  request = currentRequest;
+  setSyncBusy(true);
+  try {
+    const files = await listRecordings(currentSession.token, currentRequest.signal);
+    if (session !== currentSession) return;
+
+    const incoming = files.map(recording).filter(Boolean);
+    showLibrary(incoming, recordings.length === 0);
+    byId('sync-time').textContent = `Atualizado às ${shortClock.format(new Date())}`;
+    const label = incoming.length === 1 ? '1 vídeo' : `${incoming.length} vídeos`;
+    byId('library-label').textContent = `Google Drive · ${label}`;
+    if (!incoming.length) {
+      setNotice('Nenhum MP4 do CameraGuard está disponível nesta conta. No aplicativo Windows, envie um recorte ao Google Drive e atualize a biblioteca.');
+    } else if (!background) {
+      setNotice();
+    }
+  } catch (error) {
+    if (session !== currentSession || error.name === 'AbortError') return;
+    if (error.status === 401) {
+      endSession(error.message);
+      return;
+    }
+    byId('sync-time').textContent = 'Falha ao atualizar';
+    if (!background) setNotice(error.message);
+  } finally {
+    if (request === currentRequest) {
+      request = undefined;
+      setSyncBusy(false);
+    }
+  }
+}
+
 function showPreview() {
   demoActive = true;
   byId('preview-connect').hidden = false;
+  byId('library-label').textContent = 'Demonstração · gravações fictícias';
   const today = new Date();
   const sample = (daysAgo, hour, minute, name) => ({
     id: `demo-${daysAgo}-${hour}`, name, captured: true, duration: 8,
@@ -211,7 +286,9 @@ function showPreview() {
     sample(1, 12, 30, 'Garagem · meio-dia'),
     sample(1, 17, 55, 'Corredor · fim da tarde'),
   ]);
-  setNotice('Demonstração do CameraGuard com gravações fictícias.');
+  setNotice();
+  const first = recordingsOnDay(recordings, day)[0];
+  if (first) selectVideo(first, 0);
 }
 
 byId('preview-connect').addEventListener('click', () => {
@@ -239,20 +316,21 @@ connect.addEventListener('click', async () => {
     }
 
     byId('sign-out').hidden = false;
-    const currentSession = session;
+    byId('sync').hidden = false;
+    byId('library-label').textContent = 'Google Drive';
     expiryTimer = setTimeout(() => endSession('A sessão Google expirou. Conecte novamente.'), session.expires - Date.now());
-    request = new AbortController();
+    syncTimer = setInterval(() => {
+      if (document.visibilityState === 'visible') syncLibrary({ background: true });
+    }, 60000);
+    showLibrary([]);
     setNotice('Buscando gravações no Google Drive…');
-    const files = await listRecordings(currentSession.token, request.signal);
-    if (session !== currentSession) return;
-
-    showLibrary(files.map(recording).filter(Boolean));
-    setNotice(recordings.length ? '' : 'Nenhum vídeo enviado pelo CameraGuard ficou disponível para esta conta.');
+    await syncLibrary();
   } catch (error) {
     if (error.name !== 'AbortError') endSession(error.message);
   }
 });
 
+syncButton.addEventListener('click', () => syncLibrary());
 byId('sign-out').addEventListener('click', () => endSession('Você saiu do Google.'));
 for (const [id, increment] of [['previous-month', -1], ['next-month', 1]]) {
   byId(id).addEventListener('click', () => {

@@ -7,7 +7,7 @@ const assets = [
   './index.html', './style.css', './app.js', './catalog.js', './drive.js', './config.js',
   './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable.png',
 ];
-if (previewMode) assets.push('./demo.mp4');
+if (previewMode) assets.push('./demo.mp4', './demo-poster.jpg');
 const entry = new URL('./index.html', scope);
 const media = new URL('./private-media/', scope);
 const assetUrls = new Set(assets.map((path) => new URL(path, scope).href));

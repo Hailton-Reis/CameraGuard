@@ -31,35 +31,52 @@ export function authorize(oauth, clientId) {
   });
 }
 
-export async function listRecordings(token, signal) {
-  const query = {
-    q: "trashed = false and mimeType = 'video/mp4' and name contains 'CameraGuard_'",
-    fields: 'nextPageToken,files(id,name,createdTime,appProperties)',
-    pageSize: '100',
-    orderBy: 'createdTime desc',
-  };
-  const files = new Map();
+async function listFiles(token, signal, query, fields) {
+  const parameters = new URLSearchParams({ q: query, fields: `nextPageToken,files(${fields})`, pageSize: '100' });
+  const files = [];
   const seenPages = new Set();
 
   do {
-    const response = await fetch(`${endpoint}?${new URLSearchParams(query)}`, {
+    const response = await fetch(`${endpoint}?${parameters}`, {
       headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', signal,
     });
     if (!response.ok) {
       const error = new Error(response.status === 401
         ? 'A sessão Google expirou. Conecte novamente.'
-        : 'Não foi possível carregar as gravações do Drive.');
+        : 'Não foi possível consultar as gravações do Drive.');
       error.status = response.status;
       throw error;
     }
+
     const page = await response.json();
-    for (const file of page.files ?? []) {
-      if (file.appProperties?.captureId) files.set(file.id, file);
-    }
-    query.pageToken = page.nextPageToken;
-    if (query.pageToken && seenPages.has(query.pageToken)) throw new Error('O Drive repetiu uma página de resultados.');
-    if (query.pageToken) seenPages.add(query.pageToken);
-  } while (query.pageToken);
+    files.push(...(page.files ?? []));
+    if (!page.nextPageToken) return files;
+    if (seenPages.has(page.nextPageToken)) throw new Error('O Drive repetiu uma página de resultados.');
+    seenPages.add(page.nextPageToken);
+    parameters.set('pageToken', page.nextPageToken);
+  } while (true);
+}
+
+export function isCameraGuardExport(file) {
+  return Boolean(file.appProperties?.captureId) ||
+    /^CameraGuard_[a-f0-9]{32}(?:[a-f0-9]{32})?\.mp4$/i.test(file.name ?? '');
+}
+
+export async function listRecordings(token, signal) {
+  const videoQuery = "trashed = false and mimeType = 'video/mp4'";
+  const videoFields = 'id,name,createdTime,appProperties,videoMediaMetadata(durationMillis)';
+  const [exports, folders] = await Promise.all([
+    listFiles(token, signal, `${videoQuery} and name contains 'CameraGuard_'`, videoFields),
+    listFiles(token, signal, "trashed = false and mimeType = 'application/vnd.google-apps.folder' and name = 'CameraGuard - Capturas API'", 'id'),
+  ]);
+
+  const files = new Map(exports.filter(isCameraGuardExport).map((file) => [file.id, file]));
+  const folderIds = folders.map((file) => file.id).filter((id) => /^[A-Za-z0-9_-]+$/.test(id ?? ''));
+  for (let index = 0; index < folderIds.length; index += 20) {
+    const parents = folderIds.slice(index, index + 20).map((id) => `'${id}' in parents`).join(' or ');
+    const contents = await listFiles(token, signal, `${videoQuery} and (${parents})`, videoFields);
+    for (const file of contents) files.set(file.id, file);
+  }
 
   return [...files.values()];
 }

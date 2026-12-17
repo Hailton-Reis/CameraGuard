@@ -6,7 +6,8 @@ export function recording(file) {
   const captured = Date.parse(file.appProperties?.recordedAt);
   const uploaded = Date.parse(file.createdTime);
   const start = Number.isFinite(captured) ? captured : uploaded;
-  const duration = Number(file.appProperties?.durationSeconds);
+  const declaredDuration = Number(file.appProperties?.durationSeconds);
+  const duration = declaredDuration > 0 ? declaredDuration : Number(file.videoMediaMetadata?.durationMillis) / 1000;
   if (!Number.isFinite(start) || !/^[A-Za-z0-9_-]+$/.test(file.id ?? '')) return null;
 
   return {

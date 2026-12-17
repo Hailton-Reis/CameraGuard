@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#0b202d">
+  <meta name="theme-color" content="#09131e">
   <title>Gravações | CameraGuard</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon-192.png" type="image/png">
@@ -14,50 +14,74 @@
 <body>
   <header class="top">
     <div class="top-inner">
-      <a class="brand" href="./"><img src="./icon-192.png" width="36" height="36" alt="">CameraGuard</a>
+      <a class="brand" href="./"><img src="./icon-192.png" width="42" height="42" alt="">CameraGuard</a>
       <div class="account">
         <button id="install" class="secondary" type="button" hidden>Instalar</button>
-        <button id="preview-connect" class="secondary" type="button" hidden>Conectar Google</button>
-        <button id="sign-out" class="secondary" type="button" hidden>Sair do Google</button>
+        <button id="preview-connect" class="primary" type="button" hidden>Conectar Google</button>
+        <button id="sign-out" class="secondary quiet" type="button" hidden>Sair do Google</button>
       </div>
     </div>
   </header>
   <main>
-    <div class="heading"><h1>Gravações</h1></div>
+    <div class="heading">
+      <div>
+        <h1>Gravações</h1>
+        <p id="library-label">Google Drive</p>
+      </div>
+      <div id="sync" class="sync" hidden>
+        <p id="sync-time" aria-live="polite"></p>
+        <button id="sync-button" class="secondary" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14-5L4 8m0-4v4h4m-4 5a8 8 0 0 0 14 5l2-2m0 4v-4h-4"/></svg>
+          <span id="sync-label">Atualizar do Drive</span>
+        </button>
+      </div>
+    </div>
     <p id="notice" class="notice" role="status" hidden></p>
     <section id="login" class="panel login" aria-labelledby="login-title">
-      <h2 id="login-title">Conecte sua conta Google</h2>
-      <p>Use a mesma conta que recebeu os vídeos enviados pelo CameraGuard ao Drive.</p>
+      <img src="./icon-192.png" width="76" height="76" alt="">
+      <h2 id="login-title">Conecte seu Google Drive</h2>
+      <p>Escolha a conta que recebeu as gravações do CameraGuard.</p>
       <button id="connect" class="primary" type="button" disabled>Conectar Google</button>
     </section>
     <div id="workspace" class="workspace" hidden>
       <section class="panel player" aria-labelledby="player-title">
-        <div class="panel-heading"><h2 id="player-title" tabindex="-1">Reprodução</h2><span id="position" aria-label="Horário da reprodução"></span></div>
-        <div id="no-video" class="placeholder">Selecione um vídeo do dia.</div>
+        <div class="panel-heading">
+          <h2 id="player-title" tabindex="-1">Reprodução</h2>
+          <span id="position" class="timecode" aria-label="Horário da reprodução"></span>
+        </div>
+        <div id="no-video" class="placeholder">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 8l6 4-6 4z"/><circle cx="12" cy="12" r="10"/></svg>
+          <p>Selecione uma gravação do dia</p>
+        </div>
         <video id="video" controls playsinline preload="metadata" aria-label="Gravação" hidden></video>
         <div id="details" class="details" hidden>
-          <h3 id="file-name"></h3>
-          <p id="file-info"></p>
-          <a id="drive-link" target="_blank" rel="noopener noreferrer">Abrir no Google Drive</a>
+          <div><h3 id="file-name"></h3><p id="file-info"></p></div>
+          <a id="drive-link" class="secondary" target="_blank" rel="noopener noreferrer">
+            Abrir no Drive
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 5h6v6m0-6L9 15m8-2v6H5V7h6"/></svg>
+          </a>
         </div>
       </section>
       <section class="panel timeline-panel" aria-labelledby="timeline-title">
         <div class="panel-heading"><h2 id="timeline-title">Linha do tempo</h2><span id="day-label"></span></div>
         <div id="timeline" class="timeline" aria-label="Trechos do dia"></div>
         <div class="ticks" aria-hidden="true"><span>00h</span><span>06h</span><span>12h</span><span>18h</span><span>24h</span></div>
-        <p id="empty" class="empty" hidden>Nenhum vídeo neste dia.</p>
-        <p id="date-note" class="empty" hidden>Os vídeos sem horário de gravação aparecem pela data de envio ao Drive.</p>
-        <ul id="recordings" aria-label="Vídeos do dia"></ul>
+        <p id="date-note" class="empty" hidden>Vídeos sem horário de gravação aparecem pela data de envio.</p>
       </section>
       <section class="panel calendar-panel" aria-labelledby="calendar-title">
         <div class="panel-heading"><h2 id="calendar-title">Calendário</h2></div>
         <div class="month">
-          <button id="previous-month" class="secondary" type="button" aria-label="Mês anterior">‹</button>
+          <button id="previous-month" class="icon-button" type="button" aria-label="Mês anterior">‹</button>
           <span id="month" aria-live="polite"></span>
-          <button id="next-month" class="secondary" type="button" aria-label="Próximo mês">›</button>
+          <button id="next-month" class="icon-button" type="button" aria-label="Próximo mês">›</button>
         </div>
-        <div class="calendar weekdays" aria-hidden="true"><span>Do</span><span>Se</span><span>Te</span><span>Qu</span><span>Qu</span><span>Se</span><span>Sá</span></div>
+        <div class="calendar weekdays" aria-hidden="true"><span>Dom</span><span>Seg</span><span>Ter</span><span>Qua</span><span>Qui</span><span>Sex</span><span>Sáb</span></div>
         <div id="calendar" class="calendar" aria-label="Dias do mês"></div>
+      </section>
+      <section class="panel list-panel" aria-labelledby="list-title">
+        <div class="panel-heading"><h2 id="list-title">Vídeos do dia</h2><span id="video-count"></span></div>
+        <p id="empty" class="empty" hidden>Nenhum vídeo neste dia.</p>
+        <ul id="recordings" aria-label="Vídeos do dia"></ul>
       </section>
     </div>
   </main>
