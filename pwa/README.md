@@ -4,12 +4,11 @@ Aplicativo instalável de consulta de MP4 enviados ao Google Drive pelo CameraGu
 
 Nos arquivos atuais, o calendário usa a data de envio ao Drive e marca esse horário explicitamente. Para mostrar o horário da gravação e a duração na linha do tempo, o CameraGuard Desktop pode publicar as propriedades `recordedAt` (ISO 8601 com fuso) e `durationSeconds`. O calendário exibe os horários no fuso do dispositivo. Arquivos exportados e enviados pela API aparecem na consulta. Fragmentos HLS e arquivos apenas sincronizados pelo Drive Desktop não fazem parte deste catálogo.
 
-## Configurar o GitHub Pages
+## Acompanhar a demonstração pelo GitHub Pages
 
-1. Crie um cliente OAuth **Aplicativo da Web** no projeto Google Cloud `cameraguard-515716`. Autorize a origem JavaScript `https://hailton-reis.github.io`. Enquanto o projeto estiver em teste, use uma conta de teste cadastrada no Google Cloud.
-2. Salve o **ID público** do cliente na variável de Actions `GOOGLE_OAUTH_WEB_CLIENT_ID` do repositório. O login no navegador usa o ID do cliente Web.
-3. Em **Settings → Pages**, selecione **GitHub Actions** como origem. Depois de integrar a PWA à `main`, execute **Deploy CameraGuard PWA to GitHub Pages**.
-4. Abra `https://hailton-reis.github.io/CameraGuard/`, entre com a mesma conta do Windows e confirme que um MP4 enviado pelo CameraGuard Desktop aparece e reproduz, inclusive ao avançar no vídeo em um celular.
+Em **Settings → Pages**, selecione **GitHub Actions** em **Source**. A branch `feat/pwa-consulta` publica a demonstração em `https://hailton-reis.github.io/CameraGuard/preview/` a cada push que altera a PWA. Há um atraso enquanto o GitHub testa e publica. A demonstração verifica mudanças a cada 30 segundos com a aba ativa e recarrega quando a versão nova está pronta. Se o ambiente `github-pages` estiver limitado à `main`, adicione `feat/pwa-consulta` em **Settings → Environments → github-pages → Deployment branches and tags**.
+
+A demonstração usa gravações fictícias para experimentar o calendário e o player. A validação com gravações particulares usa o cliente OAuth Web do projeto `cameraguard-515716`, com `https://hailton-reis.github.io` cadastrada como origem JavaScript e uma conta de teste enquanto o projeto Google estiver em teste.
 
 ## Executar localmente
 

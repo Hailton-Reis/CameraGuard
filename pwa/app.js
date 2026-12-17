@@ -1,4 +1,4 @@
-import { googleClientId } from './config.js';
+import { googleClientId, previewMode } from './config.js';
 import { authorize, listRecordings, loadGoogle } from './drive.js';
 import { dayBounds, formatDay, formatMonth, formatPosition, formatTime, recording, recordingsOnDay } from './catalog.js';
 
@@ -99,7 +99,7 @@ function updatePosition() {
 }
 
 function selectVideo(file, offset) {
-  if (!navigator.serviceWorker.controller) {
+  if (!previewMode && !navigator.serviceWorker.controller) {
     setNotice('O player ainda está inicializando. Tente selecionar o vídeo novamente.');
     return;
   }
@@ -110,7 +110,7 @@ function selectVideo(file, offset) {
     selected = file;
     initialPosition = offset;
     video.setAttribute('aria-label', file.name);
-    video.src = `./private-media/${encodeURIComponent(file.id)}`;
+    video.src = previewMode ? './demo.mp4' : `./private-media/${encodeURIComponent(file.id)}`;
     video.hidden = false;
     byId('no-video').hidden = true;
     byId('details').hidden = false;
@@ -118,6 +118,7 @@ function selectVideo(file, offset) {
     byId('file-info').textContent = file.captured
       ? `Gravado às ${formatTime(file.start)}`
       : `Enviado ao Drive às ${formatTime(file.start)}`;
+    byId('drive-link').hidden = previewMode;
     byId('drive-link').href = `https://drive.google.com/file/d/${encodeURIComponent(file.id)}/view`;
     updatePosition();
     renderDay();
@@ -183,6 +184,32 @@ function renderDay() {
   timeline.append(playhead);
 }
 
+function showLibrary(files) {
+  recordings = files.sort((first, second) => first.start - second.start);
+  day = new Date(recordings.at(-1)?.start ?? Date.now());
+  month = new Date(day.getFullYear(), day.getMonth(), 1);
+  byId('login').hidden = true;
+  byId('workspace').hidden = false;
+  renderCalendar();
+  renderDay();
+}
+
+function showPreview() {
+  const today = new Date();
+  const sample = (daysAgo, hour, minute, name) => ({
+    id: `demo-${daysAgo}-${hour}`, name, captured: true, duration: 8,
+    start: new Date(today.getFullYear(), today.getMonth(), today.getDate() - daysAgo, hour, minute).getTime(),
+  });
+
+  showLibrary([
+    sample(2, 7, 40, 'Entrada · início da manhã'),
+    sample(1, 8, 15, 'Entrada · manhã'),
+    sample(1, 12, 30, 'Garagem · meio-dia'),
+    sample(1, 17, 55, 'Corredor · fim da tarde'),
+  ]);
+  setNotice('Demonstração do CameraGuard com gravações fictícias.');
+}
+
 connect.addEventListener('click', async () => {
   connect.disabled = true;
   setNotice('Escolha sua conta na janela do Google.');
@@ -200,13 +227,7 @@ connect.addEventListener('click', async () => {
     const files = await listRecordings(currentSession.token, request.signal);
     if (session !== currentSession) return;
 
-    recordings = files.map(recording).filter(Boolean).sort((first, second) => first.start - second.start);
-    day = new Date(recordings.at(-1)?.start ?? Date.now());
-    month = new Date(day.getFullYear(), day.getMonth(), 1);
-    byId('login').hidden = true;
-    byId('workspace').hidden = false;
-    renderCalendar();
-    renderDay();
+    showLibrary(files.map(recording).filter(Boolean));
     setNotice(recordings.length ? '' : 'Nenhum vídeo enviado pelo CameraGuard ficou disponível para esta conta.');
   } catch (error) {
     if (error.name !== 'AbortError') endSession(error.message);
@@ -231,7 +252,10 @@ video.addEventListener('loadedmetadata', () => {
 });
 video.addEventListener('timeupdate', updatePosition);
 video.addEventListener('error', () => {
-  if (selected && video.error) setNotice('Não foi possível reproduzir este vídeo. Você pode abrir o arquivo no Google Drive.');
+  if (selected && video.error) {
+    setNotice(previewMode ? 'Não foi possível reproduzir o vídeo de demonstração.' :
+      'Não foi possível reproduzir este vídeo. Você pode abrir o arquivo no Google Drive.');
+  }
 });
 
 const install = byId('install');
@@ -254,7 +278,9 @@ install.addEventListener('click', async () => {
 });
 
 async function start() {
+  if (previewMode) showPreview();
   if (!('serviceWorker' in navigator)) {
+    if (previewMode) return;
     setNotice('Abra o CameraGuard em um navegador com suporte à PWA.');
     return;
   }
@@ -271,7 +297,20 @@ async function start() {
   });
 
   try {
-    await navigator.serviceWorker.register('./sw.js');
+    if (previewMode) {
+      let controlled = Boolean(navigator.serviceWorker.controller);
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (controlled) location.reload();
+        controlled = Boolean(navigator.serviceWorker.controller);
+      });
+    }
+    const registration = await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' });
+    if (previewMode) {
+      setInterval(() => {
+        if (document.visibilityState === 'visible') registration.update().catch(() => {});
+      }, 30000);
+      return;
+    }
     if (!googleClientId) {
       setNotice('O login Google aguarda a configuração do cliente OAuth Web.');
       return;

@@ -1,17 +1,23 @@
 const scope = self.registration.scope;
 const prefix = `cameraguard-pwa:${scope}:`;
-const cacheName = prefix + '2';
+const buildRevision = 'local';
+const previewMode = false;
+const cacheName = prefix + buildRevision;
 const assets = [
   './index.html', './style.css', './app.js', './catalog.js', './drive.js', './config.js',
   './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png', './icon-maskable.png',
 ];
+if (previewMode) assets.push('./demo.mp4');
 const entry = new URL('./index.html', scope);
 const media = new URL('./private-media/', scope);
 const assetUrls = new Set(assets.map((path) => new URL(path, scope).href));
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(cacheName).then((cache) =>
-    cache.addAll(assets.map((path) => new Request(new URL(path, scope), { cache: 'reload' })))));
+  event.waitUntil((async () => {
+    const cache = await caches.open(cacheName);
+    await cache.addAll(assets.map((path) => new Request(new URL(path, scope), { cache: 'reload' })));
+    if (previewMode) await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', (event) => {
@@ -85,6 +91,8 @@ self.addEventListener('fetch', (event) => {
   }
 
   const isEntry = request.mode === 'navigate' && (url.href === scope || url.pathname === entry.pathname);
+  // The browser or Pages can serve range requests for the example MP4.
+  if (url.pathname.endsWith('/demo.mp4') && request.headers.has('Range')) return;
   if (!isEntry && !assetUrls.has(url.href)) return;
   event.respondWith((async () => {
     const cache = await caches.open(cacheName);

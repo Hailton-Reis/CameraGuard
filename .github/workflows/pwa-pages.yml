@@ -1,6 +1,12 @@
-name: Deploy CameraGuard PWA to GitHub Pages
+name: Publish CameraGuard PWA preview
 
 on:
+  push:
+    branches: [feat/pwa-consulta]
+    paths:
+      - 'pwa/**'
+      - 'scripts/ci/test-pwa-catalog.mjs'
+      - '.github/workflows/pwa-pages.yml'
   workflow_dispatch:
 
 permissions:
@@ -10,39 +16,47 @@ permissions:
 
 concurrency:
   group: cameraguard-pages
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/feat/pwa-consulta'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url }}preview/
     steps:
       - uses: actions/checkout@v4
       - name: Test the recording calendar
         run: TZ=UTC node --test scripts/ci/test-pwa-catalog.mjs
-      - uses: actions/configure-pages@v5
-      - name: Configure the public Google OAuth Web client ID
-        env:
-          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_OAUTH_WEB_CLIENT_ID }}
+      - name: Build an isolated preview with example recordings
         run: |
+          mkdir -p site
+          cp -R pwa site/preview
           python3 - <<'PY'
           import json
           import os
           import pathlib
-          import re
 
-          client_id = os.environ["GOOGLE_CLIENT_ID"].strip()
-          if not re.fullmatch(r"[0-9]+-[A-Za-z0-9_-]+\.apps\.googleusercontent\.com", client_id):
-              raise SystemExit("Configure the public OAuth Web client ID in GOOGLE_OAUTH_WEB_CLIENT_ID.")
-          pathlib.Path("pwa/config.js").write_text(
-              f"export const googleClientId = {json.dumps(client_id)};\n", encoding="utf-8"
+          preview = pathlib.Path("site/preview")
+          revision = json.dumps(os.environ["GITHUB_SHA"])
+          (preview / "config.js").write_text(
+              "export const googleClientId = '';\nexport const previewMode = true;\n", encoding="utf-8"
+          )
+          worker = preview / "sw.js"
+          source = worker.read_text(encoding="utf-8")
+          source = source.replace("const buildRevision = 'local';", f"const buildRevision = {revision};")
+          source = source.replace("const previewMode = false;", "const previewMode = true;")
+          worker.write_text(source, encoding="utf-8")
+          pathlib.Path("site/index.html").write_text(
+              '<!doctype html><html lang="pt-BR"><title>CameraGuard</title>'
+              '<meta http-equiv="refresh" content="0; URL=./preview/">'
+              '<a href="./preview/">Abrir demonstração do CameraGuard</a></html>\n', encoding="utf-8"
           )
           PY
+      - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: pwa
+          path: site
       - uses: actions/deploy-pages@v4
         id: deployment
