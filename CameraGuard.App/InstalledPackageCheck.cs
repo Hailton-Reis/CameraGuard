@@ -143,7 +143,7 @@ internal static class InstalledPackageCheck
         form.PerformLayout();
         Application.DoEvents();
 
-        using var bitmap = new Bitmap(form.ClientSize.Width, form.ClientSize.Height);
+        using var bitmap = new Bitmap(form.Width, form.Height);
         form.DrawToBitmap(bitmap, new Rectangle(Point.Empty, bitmap.Size));
         using var output = new FileStream(Path.Combine(outputDirectory, name), FileMode.CreateNew, FileAccess.Write);
         bitmap.Save(output, ImageFormat.Png);
