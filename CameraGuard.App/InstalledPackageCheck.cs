@@ -2,9 +2,13 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography;
+using CameraGuard.Core.Configuration;
+using CameraGuard.Infrastructure.Application;
+using CameraGuard.Infrastructure.Configuration;
 using CameraGuard.Infrastructure.Diagnostics;
 using CameraGuard.Infrastructure.Storage;
 using CameraGuard.Infrastructure.Updates;
+using CameraGuard.Recording.Devices;
 using Microsoft.Data.Sqlite;
 
 namespace CameraGuard.App;
@@ -81,6 +85,33 @@ internal static class InstalledPackageCheck
             => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(payload) });
     }
 
+    private static bool CheckWorkspaceWindows(string ffmpegPath)
+    {
+        ApplicationConfiguration.Initialize();
+        var scratch = Directory.CreateTempSubdirectory("CameraGuard-layout-check-");
+        try
+        {
+            var settings = new AppSettings();
+            var store = new SettingsStore(Path.Combine(scratch.FullName, "config.json"));
+            var startup = new StartupRegistrationService();
+            var executable = Environment.ProcessPath ?? Application.ExecutablePath;
+            var discovery = new FfmpegDeviceDiscovery(ffmpegPath);
+            using var firstRun = new FirstRunForm(settings, store, startup, executable);
+            using var configuration = new SettingsForm(settings, store, discovery, startup, executable, () => false);
+            using var history = new HistoryForm(new RecordingLibraryService(scratch.FullName, ffmpegPath));
+            foreach (var form in new Form[] { firstRun, configuration, history })
+            {
+                _ = form.Handle;
+                form.CreateControl();
+            }
+
+            return firstRun.BackColor == UiStyle.WorkspaceSurface &&
+                configuration.BackColor == UiStyle.WorkspaceSurface &&
+                history.BackColor == UiStyle.WorkspaceBackground;
+        }
+        finally { scratch.Delete(recursive: true); }
+    }
+
     public static int Run()
     {
         try
@@ -107,7 +138,8 @@ internal static class InstalledPackageCheck
                 process.Kill(entireProcessTree: true);
                 return 73;
             }
-            return process.ExitCode == 0 ? 0 : 74;
+            if (process.ExitCode != 0) return 74;
+            return CheckWorkspaceWindows(executable) ? 0 : 82;
         }
         catch
         {

@@ -46,6 +46,10 @@ function Invoke-CheckedProcess([string]$Path, [string]$Arguments) {
     if ($process.ExitCode -ne 0) { throw "$Path exited with code $($process.ExitCode)." }
 }
 Invoke-CheckedProcess $setup.FullName ('/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /DIR="' + $installDir + '"')
+$uninstallShortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Desinstalar CameraGuard.lnk'
+if (-not (Test-Path -LiteralPath $uninstallShortcut -PathType Leaf)) {
+    throw 'The uninstall shortcut is missing from the Windows Start menu.'
+}
 foreach ($file in @('CameraGuard.exe', 'CameraGuard.dll', 'schema_R008.sql', 'ffmpeg/ffmpeg.exe')) {
     $expected = (Get-FileHash -LiteralPath (Join-Path $PublishDir $file)).Hash
     if ((Get-FileHash -LiteralPath (Join-Path $installDir $file)).Hash -ne $expected) {
