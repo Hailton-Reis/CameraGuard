@@ -40,11 +40,15 @@ h3 { font-size: 1rem; overflow-wrap: anywhere; }
 .sync { display: flex; align-items: center; justify-content: end; flex-wrap: wrap; gap: .65rem; }
 #sync-time { font-size: .84rem; }
 
-.primary, .secondary, .icon-button {
+.primary, .secondary, .icon-button, .google-button {
   min-height: 43px; padding: .55rem .9rem; border-radius: 9px; font-weight: 650; font-size: .89rem;
   display: inline-flex; align-items: center; justify-content: center; gap: .4rem; text-decoration: none;
   transition: background var(--speed), border-color var(--speed), box-shadow var(--speed), color var(--speed), transform var(--speed);
 }
+.google-button { background: #f2f5f9; border: 1px solid #dee5ec; color: #18252d; font-size: .93rem; font-weight: 670; gap: .64rem; }
+.google-button:hover:enabled { background: #fff; border-color: #fff; box-shadow: 0 3px 20px #a0d7e932; }
+.google-button img { object-fit: contain; }
+.google-button[aria-busy="true"] { cursor: progress; }
 .primary { border: 1px solid #81f5df; background: linear-gradient(145deg, #83f3dd, #45cdb8); color: #082520; box-shadow: 0 3px 14px #47dfbd22; }
 .primary:hover:enabled { background: #a0f9e7; box-shadow: 0 5px 20px #47dfbd45; }
 .secondary, .icon-button { border: 1px solid #314555; background: #182a38; color: #e1edf4; }
@@ -58,10 +62,18 @@ button:active:enabled { transform: translateY(1px); }
 .panel-heading { display: flex; justify-content: space-between; align-items: baseline; gap: .65rem; margin-bottom: .85rem; }
 .panel-heading span { font-size: .82rem; text-align: right; }
 .panel-heading .timecode { color: var(--accent); font: 650 .85rem ui-monospace, monospace; font-variant-numeric: tabular-nums; }
-.login { margin: clamp(2rem, 7vh, 6rem) auto; padding: clamp(1.5rem, 6vw, 3rem); max-width: 28rem; text-align: center; }
-.login img { margin-bottom: .65rem; }
-.login h2 { font-size: 1.38rem; }
-.login p { margin-block: .65rem 1.35rem; }
+.login {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .93fr); align-items: stretch; gap: 0;
+  margin: clamp(1.5rem, 6vh, 5rem) auto; padding: 0; max-width: 58rem; overflow: hidden;
+}
+.login:has(.login-poster[hidden]) { display: block; max-width: 33rem; }
+.login-content { padding: clamp(1.6rem, 5vw, 3.5rem); display: flex; flex-direction: column; align-items: start; justify-content: center; }
+.login-brand { margin-bottom: 1rem; }
+.login h2 { font-size: clamp(1.65rem, 4vw, 2.55rem); line-height: 1.09; letter-spacing: -.04em; }
+.login p { margin-block: .75rem 1.35rem; line-height: 1.55; }
+.login #open-demo { margin-top: .65rem; }
+.login .login-permission { margin: .85rem 0 0; font-size: .85rem; }
+.login-poster { width: 100%; height: 100%; min-height: 320px; object-fit: cover; object-position: 52% 50%; }
 
 .workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(274px, .42fr); gap: 1.1rem; align-items: start; grid-template-areas: "player calendar" "player list" "timeline list"; }
 .player { grid-area: player; }
@@ -101,7 +113,11 @@ video { max-height: 62vh; aspect-ratio: 16 / 9; object-fit: contain; }
 .segment:focus-visible { z-index: 2; }
 .playhead { position: absolute; z-index: 2; top: -3px; bottom: -3px; width: 2px; background: #fff; pointer-events: none; }
 .ticks { display: flex; justify-content: space-between; margin: .35rem 0 0; font-size: .75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
-.empty { margin-top: .5rem; font-size: .87rem; }
+.empty { margin-top: .65rem; font-size: .87rem; line-height: 1.45; }
+.library-filters { display: flex; gap: .25rem; padding: .22rem; margin-bottom: .6rem; border: 1px solid #2a3d4d; border-radius: 9px; background: #0c1722; }
+.library-filters button { flex: 1; padding: .4rem; min-height: 36px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--muted); font-size: .82rem; font-weight: 650; transition: color var(--speed), background var(--speed); }
+.library-filters button[aria-pressed="true"] { color: #d6f9f3; background: #244044; border-color: #406b67; }
+.library-filters button:hover { color: #fff; }
 ul { list-style: none; padding: 0; margin: 0; }
 li + li { margin-top: .4rem; }
 li button {
@@ -119,6 +135,8 @@ li .recording-info { display: block; margin-top: .15rem; font-size: .78rem; colo
   .top-inner { min-height: 65px; }
   .workspace { grid-template-columns: minmax(0, 1fr); grid-template-areas: "player" "timeline" "calendar" "list"; gap: .8rem; }
   .calendar button { min-height: 43px; }
+  .login { display: flex; flex-direction: column; }
+  .login-poster { min-height: 0; aspect-ratio: 16 / 9; order: -1; }
 }
 @media (max-width: 440px) {
   .brand { gap: .35rem; font-size: 1.07rem; }
