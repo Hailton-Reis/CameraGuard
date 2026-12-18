@@ -44,6 +44,7 @@ Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 
 [Icons]
 Name: "{autoprograms}\CameraGuard"; Filename: "{app}\CameraGuard.exe"
+Name: "{autoprograms}\Desinstalar CameraGuard"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\CameraGuard"; Filename: "{app}\CameraGuard.exe"; Tasks: desktopicon
 
 [Tasks]

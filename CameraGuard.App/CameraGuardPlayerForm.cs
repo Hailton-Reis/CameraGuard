@@ -58,6 +58,7 @@ public sealed class CameraGuardPlayerForm : Form
         UiStyle.StyleButton(_external, quiet: true);
         _host.Child = _media;
         Controls.Add(BuildLayout());
+        UiStyle.ApplyWorkspaceTheme(this);
 
         _speed.Items.AddRange(["0,5x", "1x", "2x"]);
         _speed.SelectedIndex = 1;

@@ -2,7 +2,7 @@ namespace CameraGuard.Core.Recording;
 
 public enum RecordingState
 {
-    Stopped, Starting, RecordingPrimary, RecordingFallback, Reconnecting, Stopping, ErrorNoCamera
+    Stopped, Starting, RecordingPrimary, RecordingFallback, Reconnecting, Stopping, ErrorNoCamera, ErrorRecording
 }
 
 public enum RecordingEvent
@@ -17,7 +17,8 @@ public enum RecordingEvent
     ReconnectTimeout,
     StopRequested,
     Stopped,
-    FatalError
+    FatalError,
+    NoCameraAvailable
 }
 
 public sealed class RecordingStateMachine
@@ -29,7 +30,7 @@ public sealed class RecordingStateMachine
         State = (State, evt) switch
         {
             (RecordingState.Stopped, RecordingEvent.StartRequested) => RecordingState.Starting,
-            (RecordingState.ErrorNoCamera, RecordingEvent.StartRequested) => RecordingState.Starting,
+            (RecordingState.ErrorNoCamera or RecordingState.ErrorRecording, RecordingEvent.StartRequested) => RecordingState.Starting,
             (RecordingState.Starting, RecordingEvent.StartedPrimary) => RecordingState.RecordingPrimary,
             (RecordingState.Starting, RecordingEvent.StartedFallback) => RecordingState.RecordingFallback,
             (RecordingState.RecordingPrimary, RecordingEvent.CameraLost) => RecordingState.Reconnecting,
@@ -40,7 +41,8 @@ public sealed class RecordingStateMachine
             (RecordingState.Reconnecting, RecordingEvent.ReconnectTimeout) => RecordingState.ErrorNoCamera,
             (_, RecordingEvent.StopRequested) => RecordingState.Stopping,
             (RecordingState.Stopping, RecordingEvent.Stopped) => RecordingState.Stopped,
-            (_, RecordingEvent.FatalError) => RecordingState.ErrorNoCamera,
+            (_, RecordingEvent.NoCameraAvailable) => RecordingState.ErrorNoCamera,
+            (_, RecordingEvent.FatalError) => RecordingState.ErrorRecording,
             _ => State
         };
         return State;

@@ -26,6 +26,7 @@
     <EmbeddedResource Include="$(GoogleOAuthDesktopClientPath)" LogicalName="CameraGuard.GoogleOAuthDesktop.json" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Assets/CameraGuardBrand.png" LogicalName="CameraGuard.Brand.png" />
     <None Update="schema_R008.sql" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

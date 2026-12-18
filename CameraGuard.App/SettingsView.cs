@@ -150,8 +150,17 @@ public sealed class SettingsView : UserControl
         footer.Controls.Add(reload);
 
 
+        var title = new Label
+        {
+            Text = "Configurações", Dock = DockStyle.Top, Height = 53,
+            Padding = new Padding(12, 0, 0, 0), TextAlign = ContentAlignment.MiddleLeft,
+            Font = new Font("Segoe UI Semibold", 19F)
+        };
         Controls.Add(tabs);
         Controls.Add(footer);
+        Controls.Add(title);
+        UiStyle.ApplyWorkspaceTheme(this);
+        UiStyle.StyleWorkspaceTabs(tabs);
 
 
         BindCurrentSettings();

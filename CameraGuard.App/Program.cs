@@ -30,6 +30,16 @@ internal static class Program
             Environment.ExitCode = InstalledPackageCheck.Run();
             return;
         }
+        if (args is ["--capture-installed-layout", var outputDirectory])
+        {
+            Environment.ExitCode = InstalledPackageCheck.CaptureWorkspaceWindows(outputDirectory);
+            return;
+        }
+        if (args is ["--check-installed-recording-stop"])
+        {
+            Environment.ExitCode = InstalledPackageCheck.CheckRecordingStopAsync().GetAwaiter().GetResult();
+            return;
+        }
         if (args is ["--check-installed-update-staging"])
         {
             Environment.ExitCode = InstalledPackageCheck.CheckUpdateStagingAsync().GetAwaiter().GetResult();

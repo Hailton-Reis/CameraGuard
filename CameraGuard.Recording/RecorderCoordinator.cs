@@ -108,8 +108,10 @@ public sealed class RecorderCoordinator : IAsyncDisposable
     }
 
 
+    private string? _statusMessage;
+
     public RecordingStatus Status => new(
-        _stateMachine.State, _currentCamera, _currentMicrophone, _epochNumber, _startedAt, _sessionId);
+        _stateMachine.State, _currentCamera, _currentMicrophone, _epochNumber, _startedAt, _sessionId, Volatile.Read(ref _statusMessage));
 
 
     public event Action<RecordingStatus>? StatusChanged;
@@ -120,7 +122,7 @@ public sealed class RecorderCoordinator : IAsyncDisposable
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            if (_stateMachine.State is not (RecordingState.Stopped or RecordingState.ErrorNoCamera))
+            if (_stateMachine.State is not (RecordingState.Stopped or RecordingState.ErrorNoCamera or RecordingState.ErrorRecording))
                 throw new InvalidOperationException("A gravação já está ativa ou em transição.");
 
 
@@ -147,7 +149,7 @@ public sealed class RecorderCoordinator : IAsyncDisposable
             var selected = _selection.Select(_settings, devices);
             if (selected.Camera is null)
             {
-                _stateMachine.Apply(RecordingEvent.FatalError);
+                _stateMachine.Apply(RecordingEvent.NoCameraAvailable);
                 Publish("Sem fonte de câmera disponível.");
                 await _catalog.IncidentAsync(null,"error","camera.none","Nenhuma câmera disponível no início.",startupToken);
                 _sessionCts.Cancel();
@@ -1105,11 +1107,12 @@ public sealed class RecorderCoordinator : IAsyncDisposable
 
     private void Publish(string message)
     {
+        Volatile.Write(ref _statusMessage, message);
         var handlers = StatusChanged;
         if (handlers is null) return;
 
 
-        var snapshot = Status with { Message = message };
+        var snapshot = Status;
         foreach (Action<RecordingStatus> handler in handlers.GetInvocationList())
         {
             try

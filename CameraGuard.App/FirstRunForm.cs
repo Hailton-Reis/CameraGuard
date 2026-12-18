@@ -22,7 +22,7 @@ public sealed class FirstRunForm : Form
     private readonly Label _rootStatus = new()
     {
         AutoSize = true,
-        ForeColor = Color.FromArgb(55, 110, 65),
+        ForeColor = Color.FromArgb(115, 222, 156),
         Font = new Font("Segoe UI", 9F)
     };
 
@@ -61,7 +61,8 @@ public sealed class FirstRunForm : Form
     private readonly CheckBox _acknowledge = new()
     {
         Text = "Entendi que a gravação deve ser usada de forma transparente no ambiente.",
-        AutoSize = true
+        AutoSize = true,
+        MaximumSize = new Size(350, 0)
     };
 
     private readonly Button _finish = new()
@@ -87,7 +88,7 @@ public sealed class FirstRunForm : Form
         _executablePath = executablePath;
 
         Text = "CameraGuard — Configuração inicial";
-        UiStyle.ApplyForm(this, new Size(640, 510), new Size(600, 480));
+        UiStyle.ApplyForm(this, new Size(670, 590), new Size(620, 500));
         BackColor = UiStyle.Surface;
         StartPosition = FormStartPosition.CenterScreen;
         FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -106,7 +107,7 @@ public sealed class FirstRunForm : Form
         {
             Text = "Defina onde salvar as gravações e como o aplicativo deve iniciar. Você poderá alterar essas opções depois.",
             AutoSize = true,
-            MaximumSize = new Size(620, 0),
+            MaximumSize = new Size(540, 0),
             ForeColor = Color.FromArgb(75, 75, 75),
             Margin = new Padding(0, 0, 0, 18)
         };
@@ -131,7 +132,7 @@ public sealed class FirstRunForm : Form
         {
             Text = "Durante a gravação, o LED físico da câmera permanece ativo e o ícone da bandeja informa o estado do CameraGuard.",
             AutoSize = true,
-            MaximumSize = new Size(650, 0),
+            MaximumSize = new Size(520, 0),
             ForeColor = Color.FromArgb(65, 65, 65)
         });
 
@@ -159,6 +160,7 @@ public sealed class FirstRunForm : Form
         {
             Text = "Escolha uma pasta base local. O CameraGuard cria automaticamente a subpasta Gravacoes e organiza por ano/mês/dia.",
             AutoSize = true,
+            MaximumSize = new Size(520, 0),
             ForeColor = Color.FromArgb(80, 80, 80),
             Margin = new Padding(0, 0, 0, 8)
         };
@@ -230,14 +232,18 @@ public sealed class FirstRunForm : Form
         bottom.Controls.Add(_acknowledge, 0, 0);
         bottom.Controls.Add(_finish, 1, 0);
 
-        var content = new FlowLayoutPanel
+        var content = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            FlowDirection = FlowDirection.TopDown,
-            WrapContents = false,
+            ColumnCount = 1,
+            RowCount = 7,
             AutoScroll = true,
             Padding = new Padding(22, 18, 22, 18)
         };
+        content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        for (var row = 0; row < 6; row++)
+            content.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        content.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
         content.Controls.Add(title);
         content.Controls.Add(subtitle);
         content.Controls.Add(noticePanel);
@@ -245,6 +251,7 @@ public sealed class FirstRunForm : Form
         content.Controls.Add(startupGroup);
         content.Controls.Add(bottom);
         Controls.Add(content);
+        UiStyle.ApplyWorkspaceTheme(this);
 
         _startWithWindows.Checked = _settings.Application.StartWithWindows;
         _startMinimized.Checked = _settings.Application.StartMinimized;
@@ -409,8 +416,8 @@ public sealed class FirstRunForm : Form
     {
         _rootStatus.Text = text;
         _rootStatus.ForeColor = success
-            ? Color.FromArgb(55, 110, 65)
-            : Color.FromArgb(175, 55, 45);
+            ? Color.FromArgb(115, 222, 156)
+            : Color.FromArgb(255, 146, 139);
     }
 
     private async Task FinishAsync()
