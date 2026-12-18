@@ -92,6 +92,7 @@ internal static class InstalledPackageCheck
         try
         {
             var settings = new AppSettings();
+            settings.Storage.RootDirectory = Path.Combine(scratch.FullName, "recordings");
             var store = new SettingsStore(Path.Combine(scratch.FullName, "config.json"));
             var startup = new StartupRegistrationService();
             var executable = Environment.ProcessPath ?? Application.ExecutablePath;
