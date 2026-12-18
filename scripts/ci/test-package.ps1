@@ -66,6 +66,7 @@ foreach ($image in @('01-configuracao-inicial.png', '02-configuracoes.png', '03-
     }
 }
 Invoke-CheckedProcess $installedApp '--check-installed-update-staging'
+Invoke-CheckedProcess $installedApp '--check-installed-recording-stop'
 $hasBundledGoogleClient = $env:CG_GOOGLE_CLIENT_BUNDLED -eq 'true'
 $googleCheck = Start-Process -FilePath $installedApp -ArgumentList '--check-installed-google-client' -Wait -PassThru
 $expectedGoogleCheckExit = if ($hasBundledGoogleClient) { 0 } else { 78 }
@@ -115,5 +116,5 @@ Invoke-CheckedProcess (Join-Path $upgradeDir 'unins000.exe') '/VERYSILENT /SUPPR
     sha256 = (Get-FileHash -LiteralPath $setup.FullName).Hash.ToLowerInvariant()
     googleDesktopClientBundled = $hasBundledGoogleClient
     authenticode = (Get-AuthenticodeSignature -LiteralPath $setup.FullName).Status.ToString()
-    checks = @('synthetic-hls', 'installed-playback-export', 'clean-install', 'sqlite-schema', 'bundled-ffmpeg', 'uninstall-preserves-data', 'upgrade-from-v0.16.0', 'update-installer-staging')
+    checks = @('synthetic-hls', 'installed-recording-stop', 'installed-playback-export', 'clean-install', 'sqlite-schema', 'bundled-ffmpeg', 'uninstall-preserves-data', 'upgrade-from-v0.16.0', 'update-installer-staging')
 } | ConvertTo-Json | Set-Content (Join-Path $ArtifactDir 'setup-manifest.json') -Encoding utf8

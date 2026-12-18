@@ -11,6 +11,7 @@ using CameraGuard.Infrastructure.Diagnostics;
 using CameraGuard.Infrastructure.Storage;
 using CameraGuard.Infrastructure.Updates;
 using CameraGuard.Recording.Devices;
+using CameraGuard.Recording.FFmpeg;
 using Microsoft.Data.Sqlite;
 
 namespace CameraGuard.App;
@@ -49,6 +50,66 @@ internal static class InstalledPackageCheck
             Console.Error.WriteLine(error);
             return 77;
         }
+    }
+
+    public static async Task<int> CheckRecordingStopAsync()
+    {
+        var scratch = Directory.CreateTempSubdirectory("CameraGuard-recording-check-");
+        try
+        {
+            var ffmpegPath = Path.Combine(AppContext.BaseDirectory, "ffmpeg", "ffmpeg.exe");
+            var clip = Path.Combine(scratch.FullName, "capture.mp4");
+            var progress = Path.Combine(scratch.FullName, "progress.txt");
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            await using var runner = new FfmpegProcessRunner(ffmpegPath);
+            var exit = new TaskCompletionSource<FfmpegExitEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
+            runner.Exited += result => exit.TrySetResult(result);
+
+            await runner.StartAsync([
+                "-hide_banner", "-loglevel", "error", "-progress", progress,
+                "-re", "-f", "lavfi", "-i", "testsrc2=size=160x90:rate=10",
+                "-re", "-f", "lavfi", "-i", "sine=frequency=800:sample_rate=16000",
+                "-map", "0:v:0", "-map", "1:a:0",
+                "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", clip
+            ], timeout.Token);
+
+            // Wait for encoded output before exercising the same stop used by the recorder.
+            while (!File.Exists(progress) || new FileInfo(progress).Length == 0)
+            {
+                if (exit.Task.IsCompleted)
+                    throw new InvalidOperationException(runner.RecentErrorOutput);
+                await Task.Delay(100, timeout.Token);
+            }
+            await Task.Delay(TimeSpan.FromSeconds(2), timeout.Token);
+            if (!runner.IsRunning)
+                throw new InvalidOperationException(runner.RecentErrorOutput);
+
+            await runner.StopGracefullyAsync(TimeSpan.FromSeconds(8), timeout.Token);
+            var stopped = await exit.Task.WaitAsync(timeout.Token);
+            if (stopped.ExitCode != 0 || runner.IsRunning)
+                throw new InvalidOperationException($"FFmpeg exit {stopped.ExitCode}. {runner.RecentErrorOutput}");
+
+            var decoder = new ProcessStartInfo(ffmpegPath) { UseShellExecute = false, CreateNoWindow = true };
+            foreach (var argument in new[] { "-v", "error", "-xerror", "-i", clip, "-map", "0:v:0", "-map", "0:a:0", "-f", "null", "-" })
+                decoder.ArgumentList.Add(argument);
+            using var process = Process.Start(decoder) ?? throw new InvalidOperationException("FFmpeg did not start.");
+            try { await process.WaitForExitAsync(timeout.Token); }
+            finally
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill();
+                    process.WaitForExit();
+                }
+            }
+            return process.ExitCode == 0 ? 0 : 84;
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine(error);
+            return 85;
+        }
+        finally { scratch.Delete(recursive: true); }
     }
 
     public static async Task<int> CheckUpdateStagingAsync()
