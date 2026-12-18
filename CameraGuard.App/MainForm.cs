@@ -512,7 +512,7 @@ public sealed class MainForm : Form
         _toggle.Enabled = false;
         try
         {
-            if (_recorder.Status.State is RecordingState.Stopped or RecordingState.ErrorNoCamera)
+            if (_recorder.Status.State is RecordingState.Stopped or RecordingState.ErrorNoCamera or RecordingState.ErrorRecording)
                 await _recorder.StartAsync();
             else
                 await _recorder.StopAsync();
@@ -707,6 +707,7 @@ public sealed class MainForm : Form
             RecordingState.RecordingFallback => "● GRAVANDO — RESERVA",
             RecordingState.Reconnecting => "● RECONECTANDO",
             RecordingState.ErrorNoCamera => "⚠ SEM CÂMERA",
+            RecordingState.ErrorRecording => "⚠ FALHA NA GRAVAÇÃO",
             RecordingState.Stopping => "● FINALIZANDO",
             _ => "○ PARADO"
         };
@@ -716,7 +717,7 @@ public sealed class MainForm : Form
         {
             RecordingState.RecordingPrimary => Color.FromArgb(255, 132, 132),
             RecordingState.RecordingFallback => Color.FromArgb(255, 204, 122),
-            RecordingState.ErrorNoCamera => Color.FromArgb(255, 204, 122),
+            RecordingState.ErrorNoCamera or RecordingState.ErrorRecording => Color.FromArgb(255, 204, 122),
             RecordingState.Reconnecting or RecordingState.Starting or RecordingState.Stopping => Color.FromArgb(255, 204, 122),
             _ => UiStyle.WorkspaceText
         };
@@ -724,7 +725,7 @@ public sealed class MainForm : Form
 
         _source.Text = $"Câmera: {status.Camera?.FriendlyName ?? "—"}    |    Microfone: {status.Microphone?.FriendlyName ?? "—"}";
         _message.Text = status.Message ?? string.Empty;
-        _toggle.Text = status.State is RecordingState.Stopped or RecordingState.ErrorNoCamera ? "▶ Iniciar gravação" : "■ Parar gravação";
+        _toggle.Text = status.State is RecordingState.Stopped or RecordingState.ErrorNoCamera or RecordingState.ErrorRecording ? "▶ Iniciar gravação" : "■ Parar gravação";
         _protect.Enabled = true;
         var idle = !IsRecordingLike(status.State);
         _settings.Enabled = idle;

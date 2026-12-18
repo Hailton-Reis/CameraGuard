@@ -5,6 +5,7 @@ using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography;
 using CameraGuard.Core.Configuration;
+using CameraGuard.Core.Recording;
 using CameraGuard.Infrastructure.Application;
 using CameraGuard.Infrastructure.Configuration;
 using CameraGuard.Infrastructure.Diagnostics;
@@ -211,6 +212,23 @@ internal static class InstalledPackageCheck
         form.Hide();
     }
 
+    private static bool CheckRecordingFailureStates()
+    {
+        var recorder = new RecordingStateMachine();
+        recorder.Apply(RecordingEvent.StartRequested);
+        if (recorder.Apply(RecordingEvent.FatalError) != RecordingState.ErrorRecording ||
+            recorder.Apply(RecordingEvent.StartRequested) != RecordingState.Starting)
+            return false;
+
+        if (recorder.Apply(RecordingEvent.NoCameraAvailable) != RecordingState.ErrorNoCamera ||
+            recorder.Apply(RecordingEvent.StartRequested) != RecordingState.Starting)
+            return false;
+
+        recorder.Apply(RecordingEvent.StartedPrimary);
+        recorder.Apply(RecordingEvent.CameraLost);
+        return recorder.Apply(RecordingEvent.ReconnectTimeout) == RecordingState.ErrorNoCamera;
+    }
+
     public static int Run()
     {
         try
@@ -238,6 +256,7 @@ internal static class InstalledPackageCheck
                 return 73;
             }
             if (process.ExitCode != 0) return 74;
+            if (!CheckRecordingFailureStates()) return 86;
             return CheckWorkspaceWindows(executable) ? 0 : 82;
         }
         catch

@@ -118,6 +118,7 @@ public sealed class CameraGuardApplicationContext : ApplicationContext
             RecordingState.RecordingFallback => "CameraGuard — GRAVANDO (reserva)",
             RecordingState.Reconnecting => "CameraGuard — reconectando câmera",
             RecordingState.ErrorNoCamera => "CameraGuard — SEM CÂMERA",
+            RecordingState.ErrorRecording => "CameraGuard — falha na gravação",
             RecordingState.Starting => "CameraGuard — iniciando",
             RecordingState.Stopping => "CameraGuard — finalizando",
             _ => "CameraGuard — parado"
@@ -125,11 +126,11 @@ public sealed class CameraGuardApplicationContext : ApplicationContext
 
         UpdateMenu(status);
 
-        if (status.State == RecordingState.ErrorNoCamera)
+        if (status.State is RecordingState.ErrorNoCamera or RecordingState.ErrorRecording)
             _tray.ShowBalloonTip(
                 8000,
-                "CameraGuard — sem câmera",
-                status.Message ?? "Nenhuma fonte de câmera disponível.",
+                status.State == RecordingState.ErrorNoCamera ? "CameraGuard — sem câmera" : "CameraGuard — falha na gravação",
+                status.Message ?? "Confira o diagnóstico no CameraGuard.",
                 ToolTipIcon.Error);
     }
 
