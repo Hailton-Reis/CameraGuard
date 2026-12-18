@@ -58,6 +58,13 @@ foreach ($file in @('CameraGuard.exe', 'CameraGuard.dll', 'schema_R008.sql', 'ff
 }
 $installedApp = Join-Path $installDir 'CameraGuard.exe'
 Invoke-CheckedProcess $installedApp '--check-installed-package'
+$layoutOutput = Join-Path $ArtifactDir 'layout-review'
+Invoke-CheckedProcess $installedApp ('--capture-installed-layout "' + $layoutOutput + '"')
+foreach ($image in @('01-configuracao-inicial.png', '02-configuracoes.png', '03-historico.png')) {
+    if ((Get-Item -LiteralPath (Join-Path $layoutOutput $image)).Length -le 0) {
+        throw "Empty layout capture: $image"
+    }
+}
 Invoke-CheckedProcess $installedApp '--check-installed-update-staging'
 $hasBundledGoogleClient = $env:CG_GOOGLE_CLIENT_BUNDLED -eq 'true'
 $googleCheck = Start-Process -FilePath $installedApp -ArgumentList '--check-installed-google-client' -Wait -PassThru

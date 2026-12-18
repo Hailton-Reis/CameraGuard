@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Imaging;
 using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography;
@@ -85,7 +87,21 @@ internal static class InstalledPackageCheck
             => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(payload) });
     }
 
-    private static bool CheckWorkspaceWindows(string ffmpegPath)
+    public static int CaptureWorkspaceWindows(string outputDirectory)
+    {
+        try
+        {
+            var ffmpegPath = Path.Combine(AppContext.BaseDirectory, "ffmpeg", "ffmpeg.exe");
+            return CheckWorkspaceWindows(ffmpegPath, Path.GetFullPath(outputDirectory)) ? 0 : 82;
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine(error);
+            return 83;
+        }
+    }
+
+    private static bool CheckWorkspaceWindows(string ffmpegPath, string? outputDirectory = null)
     {
         ApplicationConfiguration.Initialize();
         var scratch = Directory.CreateTempSubdirectory("CameraGuard-layout-check-");
@@ -106,11 +122,32 @@ internal static class InstalledPackageCheck
                 form.CreateControl();
             }
 
+            if (outputDirectory is not null)
+            {
+                Directory.CreateDirectory(outputDirectory);
+                CaptureForm(firstRun, outputDirectory, "01-configuracao-inicial.png");
+                CaptureForm(configuration, outputDirectory, "02-configuracoes.png");
+                CaptureForm(history, outputDirectory, "03-historico.png");
+            }
+
             return firstRun.BackColor == UiStyle.WorkspaceSurface &&
                 configuration.BackColor == UiStyle.WorkspaceSurface &&
                 history.BackColor == UiStyle.WorkspaceBackground;
         }
         finally { scratch.Delete(recursive: true); }
+    }
+
+    private static void CaptureForm(Form form, string outputDirectory, string name)
+    {
+        form.Show();
+        form.PerformLayout();
+        Application.DoEvents();
+
+        using var bitmap = new Bitmap(form.ClientSize.Width, form.ClientSize.Height);
+        form.DrawToBitmap(bitmap, new Rectangle(Point.Empty, bitmap.Size));
+        using var output = new FileStream(Path.Combine(outputDirectory, name), FileMode.CreateNew, FileAccess.Write);
+        bitmap.Save(output, ImageFormat.Png);
+        form.Hide();
     }
 
     public static int Run()
