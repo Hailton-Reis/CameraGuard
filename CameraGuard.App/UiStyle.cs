@@ -15,6 +15,64 @@ internal static class UiStyle
     public static readonly Color Recording = Color.FromArgb(190, 46, 46);
     public static readonly Color Warning = Color.FromArgb(176, 112, 18);
 
+    public static readonly Color WorkspaceBackground = Color.FromArgb(9, 24, 35);
+    public static readonly Color WorkspaceSurface = Color.FromArgb(15, 42, 57);
+    public static readonly Color WorkspaceText = Color.FromArgb(235, 248, 252);
+    public static readonly Color WorkspaceMuted = Color.FromArgb(167, 199, 212);
+    public static readonly Color WorkspaceAccent = Color.FromArgb(57, 220, 212);
+    public static readonly Color WorkspaceBorder = Color.FromArgb(44, 83, 98);
+    public static readonly Color WorkspaceSelection = Color.FromArgb(23, 94, 101);
+
+    public static void StyleWorkspaceButton(Button button, bool primary = false)
+    {
+        StyleButton(button, primary);
+        button.BackColor = primary ? WorkspaceAccent : WorkspaceSurface;
+        button.ForeColor = primary ? WorkspaceBackground : WorkspaceText;
+        button.FlatAppearance.BorderColor = WorkspaceBorder;
+        button.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(116, 244, 234) : WorkspaceSelection;
+        button.FlatAppearance.MouseDownBackColor = primary ? Color.FromArgb(37, 187, 183) : WorkspaceSurface;
+    }
+
+    public static void ApplyWorkspaceTheme(Control control)
+    {
+        if (control is Button button)
+        {
+            StyleWorkspaceButton(button, button.BackColor == Accent);
+            if (button.AutoSize) button.MinimumSize = new Size(0, 34);
+        }
+        else if (control is TextBoxBase or ComboBox or ListBox or NumericUpDown)
+        {
+            control.BackColor = WorkspaceBackground;
+            control.ForeColor = WorkspaceText;
+            return;
+        }
+        else
+        {
+            if (control is TabPage page) page.UseVisualStyleBackColor = false;
+            control.BackColor = control.BackColor == Background ? WorkspaceBackground : WorkspaceSurface;
+            control.ForeColor = control.ForeColor == Warning ? Color.FromArgb(255, 204, 122) :
+                control.ForeColor == Accent ? WorkspaceAccent :
+                control is Label && control.ForeColor != Text ? WorkspaceMuted : WorkspaceText;
+        }
+
+        foreach (Control child in control.Controls) ApplyWorkspaceTheme(child);
+    }
+
+    public static void StyleWorkspaceTabs(TabControl tabs)
+    {
+        tabs.DrawMode = TabDrawMode.OwnerDrawFixed;
+        tabs.DrawItem += (_, e) =>
+        {
+            if (e.Index < 0 || e.Index >= tabs.TabCount) return;
+            bool selected = e.Index == tabs.SelectedIndex;
+            using var background = new SolidBrush(selected ? WorkspaceSelection : WorkspaceBackground);
+            e.Graphics.FillRectangle(background, e.Bounds);
+            TextRenderer.DrawText(e.Graphics, tabs.TabPages[e.Index].Text, e.Font, e.Bounds,
+                WorkspaceText, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            if ((e.State & DrawItemState.Focus) != 0) e.DrawFocusRectangle();
+        };
+    }
+
     public static void ApplyForm(Form form, Size clientSize, Size minimumSize)
     {
         form.Font = new Font("Segoe UI", 9F);
@@ -48,7 +106,7 @@ internal static class UiStyle
         return label;
     }
 
-    public static void ApplyGrid(DataGridView grid)
+    public static void ApplyGrid(DataGridView grid, bool workspace = false)
     {
         grid.BackgroundColor = Surface;
         grid.BorderStyle = BorderStyle.None;
@@ -67,5 +125,16 @@ internal static class UiStyle
         grid.DefaultCellStyle.SelectionBackColor = AccentSoft;
         grid.DefaultCellStyle.SelectionForeColor = Text;
         grid.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(249, 250, 251);
+        if (!workspace) return;
+
+        grid.BackgroundColor = WorkspaceBackground;
+        grid.GridColor = WorkspaceBorder;
+        grid.ColumnHeadersDefaultCellStyle.BackColor = WorkspaceSurface;
+        grid.ColumnHeadersDefaultCellStyle.ForeColor = WorkspaceText;
+        grid.DefaultCellStyle.BackColor = WorkspaceBackground;
+        grid.DefaultCellStyle.ForeColor = WorkspaceText;
+        grid.DefaultCellStyle.SelectionBackColor = WorkspaceSelection;
+        grid.DefaultCellStyle.SelectionForeColor = WorkspaceText;
+        grid.AlternatingRowsDefaultCellStyle.BackColor = WorkspaceSurface;
     }
 }

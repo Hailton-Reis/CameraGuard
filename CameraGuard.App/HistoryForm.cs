@@ -8,8 +8,8 @@ public sealed class HistoryForm : Form
 {
     private readonly RecordingLibraryService _library;
     private readonly DataGridView _grid = new();
-    private readonly Button _play = new() { Text = "▶ Player moderno", Size = new Size(145, 28) };
-    private readonly Label _playbackStatus = new() { AutoSize = true, ForeColor = UiStyle.Muted, Padding = new Padding(8, 6, 0, 0) };
+    private readonly Button _play = new() { Text = "Reproduzir", Size = new Size(120, 34) };
+    private readonly Label _summary = new() { Dock = DockStyle.Top, Height = 29, ForeColor = UiStyle.WorkspaceMuted };
     private IReadOnlyList<DailyRecordingEntry> _entries = [];
 
     public HistoryForm(RecordingLibraryService library)
@@ -26,7 +26,7 @@ public sealed class HistoryForm : Form
         _grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
         _grid.MultiSelect = false;
         _grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
-        UiStyle.ApplyGrid(_grid);
+        UiStyle.ApplyGrid(_grid, workspace: true);
         _grid.Columns.Add("date", "Data");
         _grid.Columns.Add("duration", "Duração");
         _grid.Columns.Add("size", "Tamanho");
@@ -35,37 +35,41 @@ public sealed class HistoryForm : Form
         _grid.Columns.Add("updated", "Última atualização");
         _grid.CellDoubleClick += (_, e) => { if (e.RowIndex >= 0) OpenSelectedPlayer(); };
 
-        var refresh = new Button { Text = "Atualizar", Size = new Size(82, 28) };
-        UiStyle.StyleButton(refresh, quiet: true);
-        UiStyle.StyleButton(_play, primary: true);
+        var refresh = new Button { Text = "Atualizar", Size = new Size(82, 34) };
+        UiStyle.StyleWorkspaceButton(refresh);
+        UiStyle.StyleWorkspaceButton(_play, primary: true);
         refresh.Click += (_, _) => RefreshList();
         _play.Click += (_, _) => OpenSelectedPlayer();
-        var legacy = new Button { Text = "Player clássico", Size = new Size(112, 28) };
-        UiStyle.StyleButton(legacy, quiet: true);
+        var legacy = new Button { Text = "Player clássico", Size = new Size(112, 34) };
+        UiStyle.StyleWorkspaceButton(legacy);
         legacy.Click += (_, _) => OpenSelectedLegacyPlayer();
-        var folder = new Button { Text = "Abrir pasta", Size = new Size(92, 28) };
-        UiStyle.StyleButton(folder);
+        var folder = new Button { Text = "Abrir pasta", Size = new Size(92, 34) };
+        UiStyle.StyleWorkspaceButton(folder);
         folder.Click += (_, _) => OpenSelectedFolder();
-        var root = new Button { Text = "Buffer local", Size = new Size(92, 28) };
-        UiStyle.StyleButton(root);
+        var root = new Button { Text = "Buffer local", Size = new Size(92, 34) };
+        UiStyle.StyleWorkspaceButton(root);
         root.Click += (_, _) => _library.OpenRoot();
-        var archive = new Button { Text = "Arquivo", Size = new Size(82, 28) };
-        UiStyle.StyleButton(archive, quiet: true);
+        var archive = new Button { Text = "Arquivo", Size = new Size(82, 34) };
+        UiStyle.StyleWorkspaceButton(archive);
         archive.Click += (_, _) => _library.OpenArchiveRoot();
 
-        var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 40, Padding = new Padding(5), WrapContents = false, BackColor = UiStyle.Background };
+        var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 52, Padding = new Padding(5, 8, 5, 5), WrapContents = false, BackColor = UiStyle.WorkspaceSurface };
         buttons.Controls.Add(refresh);
         buttons.Controls.Add(_play);
         buttons.Controls.Add(legacy);
         buttons.Controls.Add(folder);
         buttons.Controls.Add(root);
         buttons.Controls.Add(archive);
-        // Do not put a long status label into the fixed-width button row.
-        // Modern player and classic fallback are both available in this RC.
-        // Status is displayed in the window title after opening.
-
+        BackColor = UiStyle.WorkspaceBackground;
+        Padding = new Padding(14);
         Controls.Add(_grid);
         Controls.Add(buttons);
+        Controls.Add(_summary);
+        Controls.Add(new Label
+        {
+            Text = "Gravações", Dock = DockStyle.Top, Height = 42,
+            ForeColor = UiStyle.WorkspaceText, Font = new Font("Segoe UI Semibold", 19F)
+        });
         Shown += (_, _) => RefreshList();
     }
 
@@ -73,23 +77,24 @@ public sealed class HistoryForm : Form
     {
         _entries = _library.ListDays();
         _grid.Rows.Clear();
+        _summary.Text = _entries.Count == 0 ? "Nenhuma gravação disponível." :
+            $"{_entries.Count} {(_entries.Count == 1 ? "dia disponível" : "dias disponíveis")}";
         foreach (var entry in _entries)
         {
-            _grid.Rows.Add(
+            var row = _grid.Rows.Add(
                 entry.Date.ToString("dd/MM/yyyy"),
                 FormatDuration(entry.Duration),
                 FormatBytes(entry.MediaBytes),
                 entry.FragmentCount,
                 entry.StorageLocation,
                 entry.LastWriteTime.ToString("dd/MM/yyyy HH:mm:ss"));
+            _grid.Rows[row].Tag = entry;
         }
     }
 
     private DailyRecordingEntry? Selected()
     {
-        if (_grid.SelectedRows.Count == 0) return null;
-        var index = _grid.SelectedRows[0].Index;
-        return index >= 0 && index < _entries.Count ? _entries[index] : null;
+        return _grid.SelectedRows.Count > 0 ? _grid.SelectedRows[0].Tag as DailyRecordingEntry : null;
     }
 
     private void OpenSelectedPlayer()
@@ -102,7 +107,6 @@ public sealed class HistoryForm : Form
             var player = new CameraGuardModernPlayerWindow(_library, entry);
             new System.Windows.Interop.WindowInteropHelper(player).Owner = Handle;
             player.ShowDialog();
-            _playbackStatus.Text = "Reprodução: Player moderno RC";
         }
         catch (Exception ex)
         {
@@ -119,7 +123,6 @@ public sealed class HistoryForm : Form
             var player = new CameraGuardPlayerForm(_library, entry);
             player.FormClosed += (_, _) => player.Dispose();
             player.Show(this);
-            _playbackStatus.Text = "Reprodução: CameraGuard Player clássico";
         }
         catch (Exception ex)
         {

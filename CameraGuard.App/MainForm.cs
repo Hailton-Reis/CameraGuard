@@ -30,11 +30,6 @@ public sealed class MainForm : Form
     private StagedUpdateResult? _stagedUpdate;
 
 
-    private static readonly Color ShellBackground = Color.FromArgb(9, 24, 35);
-    private static readonly Color ShellSurface = Color.FromArgb(15, 42, 57);
-    private static readonly Color ShellText = Color.FromArgb(235, 248, 252);
-    private static readonly Color ShellMuted = Color.FromArgb(167, 199, 212);
-    private static readonly Color ShellAccent = Color.FromArgb(57, 220, 212);
     private Image? _brandImage;
     private readonly TabControl _tabs = new()
     {
@@ -122,14 +117,14 @@ public sealed class MainForm : Form
 
     private void BuildNavigationShell()
     {
-        BackColor = ShellBackground;
-        var shell = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = ShellBackground };
+        BackColor = UiStyle.WorkspaceBackground;
+        var shell = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = UiStyle.WorkspaceBackground };
         shell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 190));
         shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         var sidebar = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false,
-            Padding = new Padding(12, 16, 12, 12), BackColor = ShellSurface, AutoScroll = true
+            Padding = new Padding(12, 16, 12, 12), BackColor = UiStyle.WorkspaceSurface, AutoScroll = true
         };
         using var resource = typeof(MainForm).Assembly.GetManifestResourceStream("CameraGuard.Brand.png");
         if (resource is not null)
@@ -141,7 +136,7 @@ public sealed class MainForm : Form
         sidebar.Controls.Add(new Label
         {
             Text = "CameraGuard", Width = 160, Height = 40, TextAlign = ContentAlignment.MiddleCenter,
-            Font = new Font("Segoe UI Semibold", 14F), ForeColor = ShellText
+            Font = new Font("Segoe UI Semibold", 14F), ForeColor = UiStyle.WorkspaceText
         });
 
         var home = AddNavigationButton(sidebar, "Visão geral", () => _tabs.SelectedTab = _homeTab);
@@ -150,9 +145,9 @@ public sealed class MainForm : Form
         var about = AddNavigationButton(sidebar, "Sobre", () => _tabs.SelectedTab = _aboutTab);
         void HighlightSelection()
         {
-            home.BackColor = _tabs.SelectedTab == _homeTab ? Color.FromArgb(23, 94, 101) : ShellSurface;
-            settings.BackColor = _tabs.SelectedTab == _settingsTab ? Color.FromArgb(23, 94, 101) : ShellSurface;
-            about.BackColor = _tabs.SelectedTab == _aboutTab ? Color.FromArgb(23, 94, 101) : ShellSurface;
+            home.BackColor = _tabs.SelectedTab == _homeTab ? UiStyle.WorkspaceSelection : UiStyle.WorkspaceSurface;
+            settings.BackColor = _tabs.SelectedTab == _settingsTab ? UiStyle.WorkspaceSelection : UiStyle.WorkspaceSurface;
+            about.BackColor = _tabs.SelectedTab == _aboutTab ? UiStyle.WorkspaceSelection : UiStyle.WorkspaceSurface;
         }
         _tabs.SelectedIndexChanged += (_, _) => HighlightSelection();
         HighlightSelection();
@@ -165,39 +160,31 @@ public sealed class MainForm : Form
     private static Button AddNavigationButton(FlowLayoutPanel sidebar, string text, Action select)
     {
         var button = new Button { Text = text, Width = 160, Height = 44, TextAlign = ContentAlignment.MiddleLeft };
-        StyleShellButton(button);
+        UiStyle.StyleWorkspaceButton(button);
         button.Click += (_, _) => select();
         sidebar.Controls.Add(button);
         return button;
     }
 
-    private static void StyleShellButton(Button button, bool primary = false)
-    {
-        UiStyle.StyleButton(button, primary);
-        button.BackColor = primary ? ShellAccent : ShellSurface;
-        button.ForeColor = primary ? ShellBackground : ShellText;
-        button.FlatAppearance.BorderColor = Color.FromArgb(44, 83, 98);
-    }
-
     private void BuildHomeTab()
     {
         _homeTab.Padding = new Padding(18);
-        _homeTab.BackColor = ShellBackground;
+        _homeTab.BackColor = UiStyle.WorkspaceBackground;
 
         _status.Dock = DockStyle.Fill;
         _status.TextAlign = ContentAlignment.MiddleCenter;
         _status.Font = new Font("Segoe UI Semibold", 21F, FontStyle.Bold);
-        _status.BackColor = ShellSurface;
+        _status.BackColor = UiStyle.WorkspaceSurface;
 
         _source.Dock = DockStyle.Fill;
         _source.TextAlign = ContentAlignment.MiddleCenter;
-        _source.ForeColor = ShellText;
-        _source.BackColor = ShellSurface;
+        _source.ForeColor = UiStyle.WorkspaceText;
+        _source.BackColor = UiStyle.WorkspaceSurface;
 
         _message.Dock = DockStyle.Fill;
         _message.TextAlign = ContentAlignment.MiddleCenter;
-        _message.ForeColor = ShellMuted;
-        _message.BackColor = ShellSurface;
+        _message.ForeColor = UiStyle.WorkspaceMuted;
+        _message.BackColor = UiStyle.WorkspaceSurface;
 
         ConfigureButton(_toggle, "Iniciar gravação", ToggleRecordingAsync);
         ConfigureButton(_protect, "Proteger aula", ProtectLastClassAsync);
@@ -207,7 +194,7 @@ public sealed class MainForm : Form
         ConfigureButton(_folder, "Abrir pasta", () => { OpenRecordingsFolder(); return Task.CompletedTask; });
         ConfigureButton(_diagnostic, "Diagnóstico", CreateDiagnosticAsync);
         ConfigureButton(_supportButton, "Suporte", CreateSupportBundleAsync);
-        StyleShellButton(_toggle, primary: true);
+        UiStyle.StyleWorkspaceButton(_toggle, primary: true);
 
         var primary = new TableLayoutPanel
         {
@@ -245,7 +232,7 @@ public sealed class MainForm : Form
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
         layout.Controls.Add(new Label
         {
-            Text = "Visão geral", Dock = DockStyle.Fill, ForeColor = ShellText,
+            Text = "Visão geral", Dock = DockStyle.Fill, ForeColor = UiStyle.WorkspaceText,
             Font = new Font("Segoe UI Semibold", 23F), TextAlign = ContentAlignment.MiddleLeft
         }, 0, 0);
         layout.Controls.Add(_status, 0, 1);
@@ -262,7 +249,7 @@ public sealed class MainForm : Form
         button.Text = text;
         button.Dock = DockStyle.Fill;
         button.Margin = new Padding(3);
-        StyleShellButton(button);
+        UiStyle.StyleWorkspaceButton(button);
         button.Click += async (_, _) => await action();
     }
 
@@ -270,7 +257,7 @@ public sealed class MainForm : Form
     private void BuildSettingsTab()
     {
         _settingsTab.Padding = new Padding(4);
-        _settingsTab.BackColor = UiStyle.Surface;
+        _settingsTab.BackColor = UiStyle.WorkspaceSurface;
         // A árvore de controles de Configurações é grande e não precisa ficar residente
         // quando o CameraGuard trabalha apenas na bandeja. Ela é criada no primeiro acesso.
     }
@@ -372,7 +359,9 @@ public sealed class MainForm : Form
         content.Controls.Add(_updateStatus);
 
 
+        UiStyle.StyleButton(_stageUpdateButton, primary: true);
         _aboutTab.Controls.Add(content);
+        UiStyle.ApplyWorkspaceTheme(_aboutTab);
     }
 
 
@@ -729,7 +718,7 @@ public sealed class MainForm : Form
             RecordingState.RecordingFallback => Color.FromArgb(255, 204, 122),
             RecordingState.ErrorNoCamera => Color.FromArgb(255, 204, 122),
             RecordingState.Reconnecting or RecordingState.Starting or RecordingState.Stopping => Color.FromArgb(255, 204, 122),
-            _ => ShellText
+            _ => UiStyle.WorkspaceText
         };
 
 
