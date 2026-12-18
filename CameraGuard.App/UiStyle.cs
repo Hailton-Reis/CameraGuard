@@ -49,7 +49,8 @@ internal static class UiStyle
         else
         {
             if (control is TabPage page) page.UseVisualStyleBackColor = false;
-            control.BackColor = control.BackColor == Background ? WorkspaceBackground : WorkspaceSurface;
+            if (control.BackColor != Color.Black)
+                control.BackColor = control.BackColor == Background ? WorkspaceBackground : WorkspaceSurface;
             control.ForeColor = control.ForeColor == Warning ? Color.FromArgb(255, 204, 122) :
                 control.ForeColor == Accent ? WorkspaceAccent :
                 control is Label && control.ForeColor != Text ? WorkspaceMuted : WorkspaceText;

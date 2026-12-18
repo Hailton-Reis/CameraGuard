@@ -22,7 +22,7 @@ public sealed class FirstRunForm : Form
     private readonly Label _rootStatus = new()
     {
         AutoSize = true,
-        ForeColor = Color.FromArgb(55, 110, 65),
+        ForeColor = Color.FromArgb(115, 222, 156),
         Font = new Font("Segoe UI", 9F)
     };
 
@@ -245,6 +245,7 @@ public sealed class FirstRunForm : Form
         content.Controls.Add(startupGroup);
         content.Controls.Add(bottom);
         Controls.Add(content);
+        UiStyle.ApplyWorkspaceTheme(this);
 
         _startWithWindows.Checked = _settings.Application.StartWithWindows;
         _startMinimized.Checked = _settings.Application.StartMinimized;
@@ -409,8 +410,8 @@ public sealed class FirstRunForm : Form
     {
         _rootStatus.Text = text;
         _rootStatus.ForeColor = success
-            ? Color.FromArgb(55, 110, 65)
-            : Color.FromArgb(175, 55, 45);
+            ? Color.FromArgb(115, 222, 156)
+            : Color.FromArgb(255, 146, 139);
     }
 
     private async Task FinishAsync()

@@ -27,6 +27,7 @@ public sealed class SettingsForm : Form
         {
             Dock = DockStyle.Fill
         };
+        BackColor = UiStyle.WorkspaceSurface;
         Controls.Add(view);
     }
 }
