@@ -17,6 +17,8 @@ playhead.setAttribute('aria-hidden', 'true');
 
 let oauth;
 let session;
+let needsReconnect = false;
+let resumeAfterReconnect;
 let expiryTimer;
 let syncTimer;
 let request;
@@ -57,7 +59,25 @@ function clearPlayer() {
   playhead.hidden = true;
 }
 
+function expireSession() {
+  if (!session) return;
+  resumeAfterReconnect = selected ? { id: selected.id, offset: video.currentTime, day } : undefined;
+  session = undefined;
+  needsReconnect = true;
+  request?.abort();
+  request = undefined;
+  clearTimeout(expiryTimer);
+  clearInterval(syncTimer);
+  clearPlayer();
+  renderDay();
+  setSyncBusy(false);
+  byId('sync-time').textContent = 'Acesso ao Drive expirado';
+  setNotice('Reconecte o Google para continuar da mesma posição.');
+}
+
 function endSession(message) {
+  needsReconnect = false;
+  resumeAfterReconnect = undefined;
   request?.abort();
   clearTimeout(expiryTimer);
   clearInterval(syncTimer);
@@ -127,9 +147,14 @@ async function openHistorical(file) {
     const data = await prepareDailyRecording(file, session.token, controller.signal);
     if (controller.signal.aborted) return;
     historicalMedia = data;
+    selected.duration = data.duration;
+    if (data.duration > 0) {
+      byId('file-info').textContent = `Gravação histórica · ${formatPosition(data.duration)}`;
+      renderLibrary();
+    }
     const source = `./private-hls/${file.id}.m3u8`;
     if (window.Hls?.isSupported()) {
-      hls = new window.Hls();
+      hls = new window.Hls({ maxBufferLength: 20, maxMaxBufferLength: 30, backBufferLength: 20 });
       hls.on(window.Hls.Events.ERROR, (_, error) => {
         if (error.fatal && selected?.id === file.id) setNotice('Não foi possível reproduzir os fragmentos desta gravação.');
       });
@@ -143,7 +168,7 @@ async function openHistorical(file) {
     setNotice();
   } catch (error) {
     if (controller.signal.aborted) return;
-    if (error.status === 401) endSession('A sessão Google expirou. Conecte novamente.');
+    if (error.status === 401) expireSession();
     else {
       clearPlayer();
       renderDay();
@@ -153,6 +178,11 @@ async function openHistorical(file) {
 }
 
 function selectVideo(file, offset) {
+  if (needsReconnect) {
+    resumeAfterReconnect = { id: file.id, offset, day };
+    void connectGoogle();
+    return;
+  }
   if (!demoActive && !navigator.serviceWorker.controller) {
     setNotice('O player ainda está inicializando. Tente selecionar o vídeo novamente.');
     return;
@@ -310,7 +340,7 @@ function showLibrary(files, jumpToLatest = true) {
 function setSyncBusy(busy) {
   syncButton.disabled = busy;
   syncButton.setAttribute('aria-busy', String(busy));
-  syncLabel.textContent = busy ? 'Atualizando…' : 'Atualizar do Drive';
+  syncLabel.textContent = busy ? 'Atualizando…' : needsReconnect ? 'Reconectar Google' : 'Atualizar do Drive';
 }
 
 async function syncLibrary({ background = false } = {}) {
@@ -328,19 +358,30 @@ async function syncLibrary({ background = false } = {}) {
     firstDriveSync = false;
     if (showLatest) libraryMode = 'day';
     showLibrary(incoming, showLatest);
-    if (showLatest && recordings.length && !recordings.at(-1).historical) selectVideo(recordings.at(-1), 0);
+    const resume = resumeAfterReconnect;
+    resumeAfterReconnect = undefined;
+    const previous = resume && recordings.find((file) => file.id === resume.id);
+    if (previous) {
+      day = resume.day;
+      month = new Date(day.getFullYear(), day.getMonth(), 1);
+      renderCalendar();
+      renderDay();
+      selectVideo(previous, resume.offset);
+    } else if (showLatest && recordings.length && !recordings.at(-1).historical) {
+      selectVideo(recordings.at(-1), 0);
+    }
     byId('sync-time').textContent = `Atualizado às ${shortClock.format(new Date())}`;
     const label = incoming.length === 1 ? '1 vídeo' : `${incoming.length} vídeos`;
     byId('library-label').textContent = `Google Drive · ${label}`;
     if (!incoming.length) {
       setNotice('Nenhuma gravação do CameraGuard foi encontrada no Drive desta conta.');
-    } else if (!background) {
+    } else if (!background && !previous) {
       setNotice();
     }
   } catch (error) {
     if (session !== currentSession || error.name === 'AbortError') return;
     if (error.status === 401) {
-      endSession(error.message);
+      expireSession();
       return;
     }
     byId('sync-time').textContent = 'Falha ao atualizar';
@@ -397,7 +438,8 @@ function setGoogleBusy(busy) {
 }
 
 async function connectGoogle() {
-  if (!oauth) return;
+  if (!oauth || syncButton.disabled) return;
+  if (needsReconnect) setSyncBusy(true);
   setGoogleBusy(true);
   setNotice();
   try {
@@ -411,11 +453,12 @@ async function connectGoogle() {
     firstDriveSync = true;
     libraryMode = 'day';
     session = authorized;
+    needsReconnect = false;
     previewConnect.hidden = true;
     byId('sign-out').hidden = false;
     byId('sync').hidden = false;
     byId('library-label').textContent = 'Google Drive';
-    expiryTimer = setTimeout(() => endSession('A sessão Google expirou. Conecte novamente.'), session.expires - Date.now());
+    expiryTimer = setTimeout(expireSession, session.expires - Date.now());
     syncTimer = setInterval(() => {
       if (document.visibilityState === 'visible') syncLibrary({ background: true });
     }, 60000);
@@ -426,13 +469,14 @@ async function connectGoogle() {
     if (error.name !== 'AbortError') setNotice(error.message);
   } finally {
     setGoogleBusy(false);
+    setSyncBusy(false);
   }
 }
 
 connect.addEventListener('click', connectGoogle);
 previewConnect.addEventListener('click', connectGoogle);
 byId('open-demo').addEventListener('click', showPreview);
-syncButton.addEventListener('click', () => syncLibrary());
+syncButton.addEventListener('click', () => needsReconnect ? connectGoogle() : syncLibrary());
 byId('sign-out').addEventListener('click', () => endSession('Você saiu do Google.'));
 for (const [id, increment] of [['previous-month', -1], ['next-month', 1]]) {
   byId(id).addEventListener('click', () => {
@@ -488,27 +532,32 @@ async function start() {
     if (event.source !== navigator.serviceWorker.controller) return;
     if (event.data?.type === 'media-auth' && event.ports[0]) {
       const active = session && session.expires > Date.now() &&
-        (selected?.historical ? historicalMedia?.ids.has(event.data.id) : selected?.id === event.data.id);
+        !selected?.historical && selected?.id === event.data.id;
       event.ports[0].postMessage(active ? session.token : null);
     }
     if (event.data?.type === 'hls-manifest' && event.ports[0]) {
       const active = session && session.expires > Date.now() && selected?.historical && selected.id === event.data.id;
       event.ports[0].postMessage(active ? historicalMedia?.manifest ?? null : null);
     }
-    if (event.data?.type === 'media-expired' &&
-        (selected?.id === event.data.id || historicalMedia?.ids.has(event.data.id))) {
-      endSession('A sessão Google expirou. Conecte novamente.');
+    if (event.data?.type === 'hls-segment' && event.ports[0]) {
+      const current = session;
+      const media = historicalMedia;
+      const [port] = event.ports;
+      if (!current || current.expires <= Date.now() || !media || selected?.id !== event.data.id) {
+        port.postMessage(null);
+        return;
+      }
+      media.resolve(event.data.index).then((id) => {
+        port.postMessage(id && session === current && historicalMedia === media ? { id, token: current.token } : null);
+      }, (error) => {
+        port.postMessage(null);
+        if (error.status === 401 && session === current) expireSession();
+      });
     }
+    if (event.data?.type === 'media-expired' && selected?.id === event.data.id) expireSession();
   });
 
   try {
-    if (previewMode) {
-      let controlled = Boolean(navigator.serviceWorker.controller);
-      navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (controlled) location.reload();
-        controlled = Boolean(navigator.serviceWorker.controller);
-      });
-    }
     const registration = await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' });
     if (previewMode) {
       setInterval(() => {

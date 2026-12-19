@@ -78,3 +78,43 @@ test('the daily playlist resolves private fMP4 chunks and rejects external URLs'
   assert.throws(() => rewriteDailyManifest(playlist.replace(`${root}/seg_000000.m4s`, 'https://example.com/file'), () => 'id'));
   assert.throws(() => rewriteDailyManifest(playlist, () => undefined));
 });
+
+test('historical playback fetches metadata first and resolves only the requested segment batch', async (t) => {
+  const { prepareDailyRecording } = await import('../../pwa/drive.js');
+  const session = `s_${'a'.repeat(32)}`;
+  const epoch = `epochs/${session}/e0001`;
+  const playlist = [
+    '#EXTM3U', `#EXT-X-MAP:URI="${epoch}/init.mp4"`,
+    ...Array.from({ length: 48 }, (_, index) => ['#EXTINF:10,', `${epoch}/seg_${index}.m4s`]).flat(),
+  ].join('\n');
+  const queries = [];
+  t.mock.method(globalThis, 'fetch', async (request) => {
+    const url = new URL(request);
+    if (url.searchParams.has('alt')) {
+      assert.ok(url.pathname.endsWith('/playlist'));
+      queries.push('manifest');
+      return new Response(playlist);
+    }
+    const query = url.searchParams.get('q');
+    queries.push(query);
+    const entries = {
+      day: [{ id: 'root', name: 'epochs' }],
+      root: [{ id: 'session', name: session }],
+      session: [{ id: 'epoch', name: 'e0001' }],
+      epoch: [...query.matchAll(/name = '([^']+)'/g)].map(([, name], index) => ({ id: `fragment-${index}`, name })),
+    };
+    return Response.json({ files: entries[/'([^']+)' in parents/.exec(query)[1]] });
+  });
+  const media = await prepareDailyRecording({ id: 'playlist', parent: 'day' }, 'token');
+  assert.deepEqual(queries, ['manifest']);
+  assert.equal(media.duration, 480);
+  assert.match(media.manifest, /private-hls-media\/playlist\/1/);
+  await Promise.all([media.resolve(0), media.resolve(1)]);
+  assert.equal(queries.length, 5);
+  assert.doesNotMatch(queries.at(-1), /seg_47\.m4s/);
+  await media.resolve(2);
+  assert.equal(queries.length, 5);
+  await media.resolve(48);
+  assert.equal(queries.length, 6);
+  assert.match(queries.at(-1), /seg_47\.m4s/);
+});

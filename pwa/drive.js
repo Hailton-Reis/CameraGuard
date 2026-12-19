@@ -91,14 +91,14 @@ const validId = (id) => /^[A-Za-z0-9_-]+$/.test(id ?? '');
 const folderMime = 'application/vnd.google-apps.folder';
 const segmentPath = /^epochs\/s_[a-f0-9]{32}\/e\d{4,}\/(?:init\.mp4|seg_\d+\.m4s)$/i;
 
-export function rewriteDailyManifest(text, resolve) {
+export function rewriteDailyManifest(text, resolve, mediaRoot = '../private-media/') {
   if (!text.trimStart().startsWith('#EXTM3U')) throw new Error('Playlist diária inválida.');
   const ids = new Set();
   const rewrite = (path) => {
     const id = segmentPath.test(path) ? resolve(path) : null;
     if (!validId(id)) throw new Error('Há fragmentos da gravação que ainda não estão disponíveis no Drive.');
     ids.add(id);
-    return `../private-media/${id}`;
+    return `${mediaRoot}${id}`;
   };
   const lines = text.trim().split(/\r?\n/).map((line) => {
     const value = line.trim();
@@ -129,33 +129,73 @@ export async function prepareDailyRecording(file, token, signal) {
     throw error;
   }
   const text = await response.text();
-  const paths = [...new Set(text.match(/epochs\/s_[a-f0-9]{32}\/e\d{4,}\/(?:init\.mp4|seg_\d+\.m4s)/gi) ?? [])];
-  const needed = new Map();
-  for (const path of paths) {
-    const [, session, epoch, name] = path.split('/');
-    if (!needed.has(session)) needed.set(session, new Map());
-    const epochs = needed.get(session);
-    if (!epochs.has(epoch)) epochs.set(epoch, new Set());
-    epochs.get(epoch).add(name);
-  }
-  const children = (parent, mimeQuery = '') =>
-    listFiles(token, signal, `trashed = false and '${parent}' in parents${mimeQuery}`, 'id,name');
-  const folders = (parent) => children(parent, ` and mimeType = '${folderMime}'`);
-  const epochsRoot = (await folders(file.parent)).find((item) => item.name === 'epochs' && validId(item.id));
-  const resolved = new Map();
-  if (epochsRoot && needed.size) {
-    const sessions = await folders(epochsRoot.id);
-    for (const session of sessions) {
-      const wanted = needed.get(session.name);
-      if (!wanted || !validId(session.id)) continue;
-      for (const epoch of await folders(session.id)) {
-        const names = wanted.get(epoch.name);
-        if (!names || !validId(epoch.id)) continue;
-        for (const item of await children(epoch.id)) {
-          if (names.has(item.name)) resolved.set(`epochs/${session.name}/${epoch.name}/${item.name}`, item.id);
-        }
-      }
+  const indexes = new Map();
+  const paths = [];
+  const { manifest } = rewriteDailyManifest(text, (path) => {
+    if (!indexes.has(path)) {
+      indexes.set(path, String(paths.length));
+      paths.push(path);
     }
+    return indexes.get(path);
+  }, `../private-hls-media/${file.id}/`);
+
+  const children = (parent, query) =>
+    listFiles(token, signal, `trashed = false and '${parent}' in parents and ${query}`, 'id,name');
+  async function folder(parent, name) {
+    const entries = await children(parent, `mimeType = '${folderMime}' and name = '${name}'`);
+    const id = entries.find((entry) => validId(entry.id))?.id;
+    if (!id) throw new Error('Há pastas da gravação que ainda não estão disponíveis no Drive.');
+    return id;
   }
-  return rewriteDailyManifest(text, (path) => resolved.get(path));
+
+  const byEpoch = new Map();
+  const slots = paths.map((path) => {
+    const [, session, epoch, name] = path.split('/');
+    const key = `${session}/${epoch}`;
+    if (!byEpoch.has(key)) byEpoch.set(key, { session, epoch, names: [], batches: new Map() });
+    const group = byEpoch.get(key);
+    const slot = { group, name, batch: Math.floor(group.names.length / 24) };
+    group.names.push(name);
+    return slot;
+  });
+
+  let root;
+  const sessionFolders = new Map();
+  async function resolveBatch(group, batch) {
+    root ??= folder(file.parent, 'epochs').catch((error) => { root = undefined; throw error; });
+    const rootId = await root;
+    if (!sessionFolders.has(group.session)) {
+      sessionFolders.set(group.session, folder(rootId, group.session).catch((error) => {
+        sessionFolders.delete(group.session);
+        throw error;
+      }));
+    }
+    const sessionId = await sessionFolders.get(group.session);
+    group.folder ??= folder(sessionId, group.epoch).catch((error) => { group.folder = undefined; throw error; });
+    const directory = await group.folder;
+    const names = group.names.slice(batch * 24, (batch + 1) * 24);
+    const matches = names.map((name) => `name = '${name}'`).join(' or ');
+    const entries = await children(directory, `(${matches})`);
+    return new Map(entries.filter((entry) => validId(entry.id)).map((entry) => [entry.name, entry.id]));
+  }
+
+  return {
+    manifest,
+    duration: [...text.matchAll(/^#EXTINF:(\d+(?:\.\d+)?),/gm)]
+      .reduce((total, match) => total + Number(match[1]), 0),
+    async resolve(index) {
+      const slot = slots[index];
+      if (!slot) return null;
+      const { group, batch, name } = slot;
+      if (!group.batches.has(batch)) {
+        group.batches.set(batch, resolveBatch(group, batch).catch((error) => {
+          group.batches.delete(batch);
+          throw error;
+        }));
+      }
+      const ids = await group.batches.get(batch);
+      if (!ids.has(name)) group.batches.delete(batch);
+      return ids.get(name) ?? null;
+    },
+  };
 }
