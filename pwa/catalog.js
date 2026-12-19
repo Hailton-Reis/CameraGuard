@@ -3,6 +3,14 @@ const clock = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-dig
 const monthLabel = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' });
 
 export function recording(file) {
+  if (file.historical) {
+    const [, day, month, year] = /^ASSISTIR_DIA_(\d{2})-(\d{2})-(\d{4})\.m3u8$/.exec(file.name) ?? [];
+    const date = new Date(Number(year), Number(month) - 1, Number(day));
+    if (date.getDate() !== Number(day) || date.getMonth() !== Number(month) - 1 ||
+        !/^[A-Za-z0-9_-]+$/.test(file.id ?? '')) return null;
+    return { id: file.id, parent: file.parents[0], name: file.name, start: date.getTime(),
+      captured: false, historical: true, duration: 0 };
+  }
   const captured = Date.parse(file.appProperties?.recordedAt);
   const uploaded = Date.parse(file.createdTime);
   const start = Number.isFinite(captured) ? captured : uploaded;

@@ -5,10 +5,11 @@ const previewMode = false;
 const cacheName = prefix + buildRevision;
 const assets = [
   './index.html', './style.css', './app.js', './catalog.js', './drive.js', './config.js',
-  './manifest.webmanifest', './google-g.png', './icon-192.png', './icon-512.png', './icon-maskable.png',
+  './vendor/hls.light.min.js', './manifest.webmanifest', './google-g.png', './icon-192.png', './icon-512.png', './icon-maskable.png',
 ];
 if (previewMode) assets.push('./demo.mp4', './demo-poster.jpg');
 const entry = new URL('./index.html', scope);
+const playlists = new URL('./private-hls/', scope);
 const media = new URL('./private-media/', scope);
 const assetUrls = new Set(assets.map((path) => new URL(path, scope).href));
 
@@ -31,7 +32,7 @@ self.addEventListener('activate', (event) => {
 
 // Get transient authorization from the page making this request. The worker does
 // not retain a token between requests or share an account with another tab.
-async function getToken(client, id) {
+async function requestFromPage(client, id, type) {
   if (!client) return null;
   const channel = new MessageChannel();
   try {
@@ -41,7 +42,7 @@ async function getToken(client, id) {
         clearTimeout(timer);
         resolve(typeof event.data === 'string' ? event.data : null);
       };
-      client.postMessage({ type: 'media-auth', id }, [channel.port2]);
+      client.postMessage({ type, id }, [channel.port2]);
     });
   } finally {
     channel.port1.close();
@@ -50,7 +51,7 @@ async function getToken(client, id) {
 
 async function streamMedia(event, id) {
   const client = event.clientId ? await self.clients.get(event.clientId) : null;
-  const token = await getToken(client, id);
+  const token = await requestFromPage(client, id, 'media-auth');
   if (!token) return new Response(null, { status: 401 });
 
   const range = event.request.headers.get('Range');
@@ -81,6 +82,18 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== entry.origin) return;
+
+  if (url.pathname.startsWith(playlists.pathname)) {
+    const id = /^([A-Za-z0-9_-]+)\.m3u8$/.exec(url.pathname.slice(playlists.pathname.length))?.[1];
+    event.respondWith((async () => {
+      const client = event.clientId ? await self.clients.get(event.clientId) : null;
+      const manifest = id ? await requestFromPage(client, id, 'hls-manifest') : null;
+      return manifest ? new Response(manifest, {
+        headers: { 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'no-store' },
+      }) : new Response(null, { status: 404 });
+    })());
+    return;
+  }
 
   if (url.pathname.startsWith(media.pathname)) {
     const id = url.pathname.slice(media.pathname.length);

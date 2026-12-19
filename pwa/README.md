@@ -15,3 +15,5 @@ A demonstração usa gravações fictícias para experimentar o calendário e o 
 Autorize `http://localhost:8080` no cliente Web e coloque o ID público em `pwa/config.js` na cópia de teste. Na raiz do repositório, rode `python3 -m http.server 8080 --bind 127.0.0.1` e abra `http://localhost:8080/pwa/`. No Safari móvel, use **Compartilhar → Adicionar à Tela de Início** para instalar a versão HTTPS.
 
 A próxima etapa implementa a seleção de início e fim e o recorte MP4. A consulta depende de validar que os arquivos enviados pelo cliente Desktop ficam disponíveis ao cliente Web do mesmo projeto com o escopo por arquivo.
+
+A biblioteca também reconhece playlists diárias `ASSISTIR_DIA_DD-MM-AAAA.m3u8`. Ao escolher um dia, resolve os fragmentos da árvore `epochs` e reproduz o HLS por meio do player nativo ou do hls.js 1.6.15 (licença em `vendor/hls.LICENSE`). A playlist e os fragmentos são carregados durante a sessão e ficam fora do cache offline.

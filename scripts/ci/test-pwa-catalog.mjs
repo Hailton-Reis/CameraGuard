@@ -58,3 +58,23 @@ test('Google login requests read-only access for exports uploaded by Windows', a
   oauth.hasGrantedAllScopes = () => false;
   await assert.rejects(authorize(oauth, 'fixture'), /Autorize a leitura/);
 });
+
+test('the historical recording is indexed by its recording day', () => {
+  const historical = recording({ id: 'playlist', historical: true,
+    name: 'ASSISTIR_DIA_17-12-2026.m3u8', parents: ['daily-folder'] });
+  assert.equal(historical.start, new Date(2026, 11, 17).getTime());
+  assert.equal(historical.parent, 'daily-folder');
+  assert.deepEqual(recordingsOnDay([historical], new Date(2026, 11, 17)), [historical]);
+});
+
+test('the daily playlist resolves private fMP4 chunks and rejects external URLs', async () => {
+  const { rewriteDailyManifest } = await import('../../pwa/drive.js');
+  const root = `epochs/s_${'a'.repeat(32)}/e0001`;
+  const playlist = `#EXTM3U\n#EXT-X-MAP:URI="${root}/init.mp4"\n#EXTINF:10,\n${root}/seg_000000.m4s\n`;
+  const resolved = rewriteDailyManifest(playlist, (path) => path.endsWith('init.mp4') ? 'init-id' : 'segment-id');
+  assert.match(resolved.manifest, /#EXT-X-MAP:URI="\.\.\/private-media\/init-id"/);
+  assert.match(resolved.manifest, /\.\.\/private-media\/segment-id\n#EXT-X-ENDLIST/);
+  assert.deepEqual([...resolved.ids], ['init-id', 'segment-id']);
+  assert.throws(() => rewriteDailyManifest(playlist.replace(`${root}/seg_000000.m4s`, 'https://example.com/file'), () => 'id'));
+  assert.throws(() => rewriteDailyManifest(playlist, () => undefined));
+});

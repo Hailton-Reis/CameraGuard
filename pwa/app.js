@@ -1,5 +1,5 @@
 import { googleClientId, previewMode } from './config.js';
-import { authorize, listRecordings, loadGoogle } from './drive.js';
+import { authorize, listRecordings, loadGoogle, prepareDailyRecording } from './drive.js';
 import { dayBounds, formatDay, formatMonth, formatPosition, formatTime, recording, recordingsOnDay } from './catalog.js';
 
 const byId = (id) => document.getElementById(id);
@@ -25,6 +25,9 @@ let day = new Date();
 let month = new Date(day.getFullYear(), day.getMonth(), 1);
 let selected;
 let initialPosition;
+let historicalRequest;
+let historicalMedia;
+let hls;
 let installPrompt;
 let demoActive = false;
 let firstDriveSync = true;
@@ -37,6 +40,11 @@ function setNotice(message = '') {
 }
 
 function clearPlayer() {
+  historicalRequest?.abort();
+  historicalRequest = undefined;
+  historicalMedia = undefined;
+  hls?.destroy();
+  hls = undefined;
   selected = undefined;
   initialPosition = undefined;
   video.pause();
@@ -111,6 +119,39 @@ function updatePosition() {
   if (!playhead.hidden) playhead.style.left = `${100 * (current - start) / (end - start)}%`;
 }
 
+async function openHistorical(file) {
+  const controller = new AbortController();
+  historicalRequest = controller;
+  setNotice('Carregando a gravação do Drive…');
+  try {
+    const data = await prepareDailyRecording(file, session.token, controller.signal);
+    if (controller.signal.aborted) return;
+    historicalMedia = data;
+    const source = `./private-hls/${file.id}.m3u8`;
+    if (window.Hls?.isSupported()) {
+      hls = new window.Hls();
+      hls.on(window.Hls.Events.ERROR, (_, error) => {
+        if (error.fatal && selected?.id === file.id) setNotice('Não foi possível reproduzir os fragmentos desta gravação.');
+      });
+      hls.loadSource(source);
+      hls.attachMedia(video);
+    } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+      video.src = source;
+    } else {
+      throw new Error('Este navegador não oferece suporte à reprodução das gravações históricas.');
+    }
+    setNotice();
+  } catch (error) {
+    if (controller.signal.aborted) return;
+    if (error.status === 401) endSession('A sessão Google expirou. Conecte novamente.');
+    else {
+      clearPlayer();
+      renderDay();
+      setNotice(error.message);
+    }
+  }
+}
+
 function selectVideo(file, offset) {
   if (!demoActive && !navigator.serviceWorker.controller) {
     setNotice('O player ainda está inicializando. Tente selecionar o vídeo novamente.');
@@ -125,12 +166,13 @@ function selectVideo(file, offset) {
     video.setAttribute('aria-label', displayName(file));
     if (demoActive) video.poster = './demo-poster.jpg';
     else video.removeAttribute('poster');
-    video.src = demoActive ? './demo.mp4' : `./private-media/${encodeURIComponent(file.id)}`;
+    if (file.historical) void openHistorical(file);
+    else video.src = demoActive ? './demo.mp4' : `./private-media/${encodeURIComponent(file.id)}`;
     video.hidden = false;
     byId('no-video').hidden = true;
     byId('details').hidden = false;
     byId('file-name').textContent = displayName(file);
-    byId('file-info').textContent = file.captured
+    byId('file-info').textContent = file.historical ? 'Gravação histórica · HLS' : file.captured
       ? `Gravado às ${formatTime(file.start)}`
       : `Enviado ao Drive às ${formatTime(file.start)}`;
     byId('drive-link').hidden = demoActive;
@@ -150,9 +192,10 @@ function renderDay() {
   const length = end - start;
   timeline.replaceChildren();
   byId('day-label').textContent = formatDay(day);
-  byId('date-note').hidden = files.every((file) => file.captured);
+  byId('date-note').hidden = files.filter((file) => !file.historical).every((file) => file.captured);
 
   for (const file of files) {
+    if (file.historical) continue;
     const offset = Math.max(0, file.start - start);
     const duration = file.captured ? Math.max(0, Math.min(end, file.start + file.duration * 1000) - start - offset) : 0;
     const relativeStart = offset / length;
@@ -181,6 +224,7 @@ function renderDay() {
 }
 
 function displayName(file) {
+  if (file.historical) return `Gravação diária · ${new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'short' }).format(file.start)}`;
   return /^CameraGuard_[a-f0-9]{32}(?:[a-f0-9]{32})?\.mp4$/i.test(file.name)
     ? `Gravação · ${new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'short' }).format(file.start)}`
     : file.name;
@@ -212,7 +256,7 @@ function renderLibrary() {
     name.textContent = displayName(file);
     const time = formatTime(file.start);
     const date = recent ? `${new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'short' }).format(file.start)} · ` : '';
-    details.textContent = `${date}${file.captured ? 'Gravado' : 'Enviado'} às ${time}${file.duration ? ` · ${formatPosition(file.duration)}` : ''}`;
+    details.textContent = file.historical ? 'Acervo histórico · HLS' : `${date}${file.captured ? 'Gravado' : 'Enviado'} às ${time}${file.duration ? ` · ${formatPosition(file.duration)}` : ''}`;
     details.className = 'recording-info';
     label.append(name, details);
     button.append(icon, label);
@@ -284,12 +328,12 @@ async function syncLibrary({ background = false } = {}) {
     firstDriveSync = false;
     if (showLatest) libraryMode = 'day';
     showLibrary(incoming, showLatest);
-    if (showLatest && recordings.length) selectVideo(recordings.at(-1), 0);
+    if (showLatest && recordings.length && !recordings.at(-1).historical) selectVideo(recordings.at(-1), 0);
     byId('sync-time').textContent = `Atualizado às ${shortClock.format(new Date())}`;
     const label = incoming.length === 1 ? '1 vídeo' : `${incoming.length} vídeos`;
     byId('library-label').textContent = `Google Drive · ${label}`;
     if (!incoming.length) {
-      setNotice('Nenhum MP4 do CameraGuard está disponível nesta conta. No aplicativo Windows, envie um recorte ao Google Drive e atualize a biblioteca.');
+      setNotice('Nenhuma gravação do CameraGuard foi encontrada no Drive desta conta.');
     } else if (!background) {
       setNotice();
     }
@@ -443,10 +487,16 @@ async function start() {
   navigator.serviceWorker.addEventListener('message', (event) => {
     if (event.source !== navigator.serviceWorker.controller) return;
     if (event.data?.type === 'media-auth' && event.ports[0]) {
-      const active = session && session.expires > Date.now() && selected?.id === event.data.id;
+      const active = session && session.expires > Date.now() &&
+        (selected?.historical ? historicalMedia?.ids.has(event.data.id) : selected?.id === event.data.id);
       event.ports[0].postMessage(active ? session.token : null);
     }
-    if (event.data?.type === 'media-expired' && selected?.id === event.data.id) {
+    if (event.data?.type === 'hls-manifest' && event.ports[0]) {
+      const active = session && session.expires > Date.now() && selected?.historical && selected.id === event.data.id;
+      event.ports[0].postMessage(active ? historicalMedia?.manifest ?? null : null);
+    }
+    if (event.data?.type === 'media-expired' &&
+        (selected?.id === event.data.id || historicalMedia?.ids.has(event.data.id))) {
       endSession('A sessão Google expirou. Conecte novamente.');
     }
   });
