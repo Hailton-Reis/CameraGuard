@@ -50,3 +50,42 @@ export function formatPosition(seconds) {
   const parts = hours > 0 ? [hours, minutes, rest] : [minutes, rest];
   return parts.map((part) => String(part).padStart(2, '0')).join(':');
 }
+
+// HLS playback offsets advance through media only. Camera time also includes gaps.
+export function historicalIntervals(playlist) {
+  const intervals = [];
+  let start;
+  let duration;
+  let offset = 0;
+  for (const value of playlist.split(/\r?\n/)) {
+    const line = value.trim();
+    if (line.startsWith('#EXT-X-PROGRAM-DATE-TIME:')) {
+      start = Date.parse(line.slice('#EXT-X-PROGRAM-DATE-TIME:'.length));
+    } else if (line.startsWith('#EXTINF:')) {
+      duration = Number(line.slice(8).split(',')[0]);
+    } else if (line && !line.startsWith('#') && duration > 0 && Number.isFinite(duration)) {
+      if (Number.isFinite(start)) {
+        const previous = intervals.at(-1);
+        const end = start + duration * 1000;
+        if (previous && Math.abs(previous.end - start) <= 250 &&
+            Math.abs(previous.offset + previous.duration - offset) < 0.001) {
+          previous.end = end;
+          previous.duration += duration;
+        } else {
+          intervals.push({ start, end, offset, duration });
+        }
+        start = end;
+      }
+      offset += duration;
+      duration = undefined;
+    } else if (line === '#EXT-X-DISCONTINUITY') {
+      start = undefined;
+    }
+  }
+  return intervals;
+}
+
+export function cameraTime(intervals, offset) {
+  const match = intervals.find(({ offset: begin, duration }) => offset >= begin && offset < begin + duration);
+  return match ? match.start + (offset - match.offset) * 1000 : NaN;
+}

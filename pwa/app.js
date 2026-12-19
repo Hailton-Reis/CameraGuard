@@ -1,6 +1,6 @@
 import { googleClientId, previewMode } from './config.js';
 import { authorize, listRecordings, loadGoogle, prepareDailyRecording } from './drive.js';
-import { dayBounds, formatDay, formatMonth, formatPosition, formatTime, recording, recordingsOnDay } from './catalog.js';
+import { cameraTime, historicalIntervals, dayBounds, formatDay, formatMonth, formatPosition, formatTime, recording, recordingsOnDay } from './catalog.js';
 
 const byId = (id) => document.getElementById(id);
 const connect = byId('connect');
@@ -130,13 +130,14 @@ function renderCalendar() {
 
 function updatePosition() {
   if (!selected) return;
-  byId('position').textContent = selected.captured
-    ? formatTime(selected.start + video.currentTime * 1000)
-    : formatPosition(video.currentTime);
+  const actualTime = selected.historical
+    ? cameraTime(historicalMedia?.intervals ?? [], video.currentTime)
+    : selected.captured ? selected.start + video.currentTime * 1000 : NaN;
+  byId('position').textContent = Number.isFinite(actualTime)
+    ? formatTime(actualTime) : formatPosition(video.currentTime);
   const [start, end] = dayBounds(day);
-  const current = selected.start + video.currentTime * 1000;
-  playhead.hidden = !selected.captured || current < start || current >= end;
-  if (!playhead.hidden) playhead.style.left = `${100 * (current - start) / (end - start)}%`;
+  playhead.hidden = !Number.isFinite(actualTime) || actualTime < start || actualTime >= end;
+  if (!playhead.hidden) playhead.style.left = `${100 * (actualTime - start) / (end - start)}%`;
 }
 
 async function openHistorical(file) {
@@ -146,11 +147,12 @@ async function openHistorical(file) {
   try {
     const data = await prepareDailyRecording(file, session.token, controller.signal);
     if (controller.signal.aborted) return;
-    historicalMedia = data;
+    historicalMedia = { ...data, intervals: historicalIntervals(data.manifest) };
     selected.duration = data.duration;
     if (data.duration > 0) {
       byId('file-info').textContent = `Gravação histórica · ${formatPosition(data.duration)}`;
-      renderLibrary();
+      renderDay();
+      updatePosition();
     }
     const source = `./private-hls/${file.id}.m3u8`;
     if (window.Hls?.isSupported()) {
@@ -218,36 +220,59 @@ function selectVideo(file, offset) {
 
 function renderDay() {
   const files = recordingsOnDay(recordings, day);
+  const intervals = files.flatMap((file) => {
+    if (file.historical) {
+      return selected?.id === file.id
+        ? (historicalMedia?.intervals ?? []).map((interval) => ({ ...interval, file }))
+        : [];
+    }
+    return file.captured && file.duration > 0
+      ? [{ file, start: file.start, end: file.start + file.duration * 1000, offset: 0, duration: file.duration }]
+      : [];
+  });
   const [start, end] = dayBounds(day);
   const length = end - start;
   timeline.replaceChildren();
   byId('day-label').textContent = formatDay(day);
   byId('date-note').hidden = files.filter((file) => !file.historical).every((file) => file.captured);
 
-  for (const file of files) {
-    if (file.historical) continue;
-    const offset = Math.max(0, file.start - start);
-    const duration = file.captured ? Math.max(0, Math.min(end, file.start + file.duration * 1000) - start - offset) : 0;
-    const relativeStart = offset / length;
-    const time = formatTime(file.start);
+  const visible = intervals.filter((interval) => interval.start < end && interval.end > start);
+  byId('seek-time').disabled = !visible.length;
+  byId('seek-button').disabled = !visible.length;
+  byId('coverage-note').textContent = visible.length
+    ? 'Em destaque, os horários gravados. Espaços vazios indicam lacunas.'
+    : files.some((file) => file.historical)
+      ? 'Abra a gravação diária na Biblioteca para ver os horários.'
+      : 'Nenhum trecho com horário de captura disponível neste dia.';
+  function seek(interval, timestamp) {
+    selectVideo(interval.file, interval.offset + Math.min(interval.duration - 0.001,
+      Math.max(0, (timestamp - interval.start) / 1000)));
+  }
+  byId('seek-form').onsubmit = (event) => {
+    event.preventDefault();
+    const [hour, minute, second = 0] = byId('seek-time').value.split(':').map(Number);
+    const timestamp = new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour, minute, second).getTime();
+    const interval = visible.find((item) => timestamp >= item.start && timestamp < item.end);
+    if (interval) seek(interval, timestamp);
+    else setNotice('Não há gravação nesse horário.');
+  };
+  for (const interval of visible) {
+    const first = Math.max(start, interval.start);
+    const last = Math.min(end, interval.end);
+    const range = `${formatTime(first)}–${formatTime(last)}`;
     const band = document.createElement('button');
     band.type = 'button';
-    band.className = duration ? 'segment' : 'segment marker';
-    band.style.left = `${relativeStart * 100}%`;
-    band.style.width = `${duration / length * 100}%`;
-    band.setAttribute('aria-label', `${file.captured ? 'Gravado' : 'Enviado'} às ${time} · ${displayName(file)}`);
-    band.setAttribute('aria-pressed', String(selected === file));
+    band.className = 'segment';
+    band.style.left = `${100 * (first - start) / length}%`;
+    band.style.width = `${100 * (last - first) / length}%`;
+    band.title = range;
+    band.setAttribute('aria-label', `Gravação das ${range}`);
     band.addEventListener('click', (event) => {
       const bounds = timeline.getBoundingClientRect();
-      const position = start + length * (event.clientX - bounds.left) / bounds.width;
-      const firstSecond = Math.max(0, (start - file.start) / 1000);
-      const seek = event.detail > 0 && duration
-        ? Math.max(firstSecond, Math.min((position - file.start) / 1000, file.duration))
-        : firstSecond;
-      selectVideo(file, seek);
+      const timestamp = start + length * (event.clientX - bounds.left) / bounds.width;
+      seek(interval, event.detail > 0 ? Math.max(first, Math.min(last, timestamp)) : first);
     });
     timeline.append(band);
-
   }
   timeline.append(playhead);
   renderLibrary();
@@ -494,6 +519,7 @@ video.addEventListener('loadedmetadata', () => {
   renderDay();
 });
 video.addEventListener('timeupdate', updatePosition);
+video.addEventListener('seeked', updatePosition);
 video.addEventListener('error', () => {
   if (selected && video.error) {
     setNotice(demoActive ? 'Não foi possível reproduzir o vídeo de demonstração.' :

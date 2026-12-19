@@ -118,3 +118,16 @@ test('historical playback fetches metadata first and resolves only the requested
   assert.equal(queries.length, 6);
   assert.match(queries.at(-1), /seg_47\.m4s/);
 });
+
+test('historical timeline preserves camera gaps without adding them to video offsets', async () => {
+  const { historicalIntervals, cameraTime } = await import('../../pwa/catalog.js');
+  const playlist = [
+    '#EXTM3U', '#EXT-X-PROGRAM-DATE-TIME:2026-12-15T09:00:00Z', '#EXTINF:5,', 'first',
+    '#EXTINF:5,', 'second', '#EXT-X-DISCONTINUITY',
+    '#EXT-X-PROGRAM-DATE-TIME:2026-12-15T11:00:00Z', '#EXTINF:10,', 'third',
+  ].join('\n');
+  const intervals = historicalIntervals(playlist);
+  assert.deepEqual(intervals.map(({ start, offset, duration }) => [new Date(start).toISOString(), offset, duration]),
+    [['2026-12-15T09:00:00.000Z', 0, 10], ['2026-12-15T11:00:00.000Z', 10, 10]]);
+  assert.equal(cameraTime(intervals, 15), Date.parse('2026-12-15T11:00:05Z'));
+});

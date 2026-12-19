@@ -76,6 +76,14 @@
         <div class="panel-heading"><h2 id="timeline-title">Linha do tempo</h2><span id="day-label"></span></div>
         <div id="timeline" class="timeline" aria-label="Trechos do dia"></div>
         <div class="ticks" aria-hidden="true"><span>00h</span><span>06h</span><span>12h</span><span>18h</span><span>24h</span></div>
+        <div class="timeline-footer">
+          <p id="coverage-note" class="empty"></p>
+          <form id="seek-form" class="seek-form">
+            <label for="seek-time">Ir para horário</label>
+            <input id="seek-time" type="time" step="1" required disabled>
+            <button id="seek-button" class="secondary" type="submit" disabled>Ir</button>
+          </form>
+        </div>
         <p id="date-note" class="empty" hidden>Vídeos sem horário de gravação aparecem pela data de envio.</p>
       </section>
       <section class="panel calendar-panel" aria-labelledby="calendar-title">

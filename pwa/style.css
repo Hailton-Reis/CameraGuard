@@ -150,3 +150,9 @@ li .recording-info { display: block; margin-top: .15rem; font-size: .78rem; colo
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+.timeline-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .65rem 1rem; margin-top: .65rem; }
+.timeline-footer .empty { margin: 0; }
+.seek-form { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.seek-form label { color: var(--muted, #a8c2d2); font-size: .85rem; }
+.seek-form input { color-scheme: dark; color: inherit; background: #101b25; border: 1px solid #2d4856; border-radius: 8px; padding: .55rem; font: inherit; }
