@@ -71,6 +71,20 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 5h6v6m0-6L9 15m8-2v6H5V7h6"/></svg>
           </a>
         </div>
+        <div id="review-controls" class="review-controls" role="group" aria-label="Comandos de reprodução" hidden>
+          <button id="step-back" type="button" class="secondary" aria-label="Voltar 10 segundos">−10 s</button>
+          <button id="play-toggle" type="button" class="secondary">Reproduzir</button>
+          <button id="step-forward" type="button" class="secondary" aria-label="Avançar 10 segundos">+10 s</button>
+          <label class="review-speed">Velocidade
+            <select id="play-speed">
+              <option value="0.5">0,5×</option>
+              <option value="1" selected>1×</option>
+              <option value="1.5">1,5×</option>
+              <option value="2">2×</option>
+              <option value="4">4×</option>
+            </select>
+          </label>
+        </div>
       </section>
       <section class="panel timeline-panel" aria-labelledby="timeline-title">
         <div class="panel-heading"><h2 id="timeline-title">Linha do tempo</h2><span id="day-label"></span></div>

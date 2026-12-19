@@ -53,6 +53,7 @@ function clearPlayer() {
   video.removeAttribute('src');
   video.load();
   video.hidden = true;
+  byId('review-controls').hidden = true;
   byId('no-video').hidden = false;
   byId('details').hidden = true;
   byId('position').textContent = '';
@@ -201,6 +202,8 @@ function selectVideo(file, offset) {
     if (file.historical) void openHistorical(file);
     else video.src = demoActive ? './demo.mp4' : `./private-media/${encodeURIComponent(file.id)}`;
     video.hidden = false;
+    byId('review-controls').hidden = false;
+    video.playbackRate = Number(byId('play-speed').value);
     byId('no-video').hidden = true;
     byId('details').hidden = false;
     byId('file-name').textContent = displayName(file);
@@ -507,6 +510,29 @@ for (const [id, increment] of [['previous-month', -1], ['next-month', 1]]) {
   byId(id).addEventListener('click', () => {
     month = new Date(month.getFullYear(), month.getMonth() + increment, 1);
     renderCalendar();
+  });
+}
+
+for (const [id, delta] of [['step-back', -10], ['step-forward', 10]]) {
+  byId(id).addEventListener('click', () => {
+    if (Number.isFinite(video.duration)) video.currentTime = Math.max(0, Math.min(video.duration, video.currentTime + delta));
+  });
+}
+byId('play-toggle').addEventListener('click', async () => {
+  if (!video.paused) video.pause();
+  else {
+    try { await video.play(); }
+    catch (error) {
+      if (error.name !== 'AbortError') setNotice('Aguarde a gravação carregar para reproduzir.');
+    }
+  }
+});
+byId('play-speed').addEventListener('change', () => {
+  video.playbackRate = Number(byId('play-speed').value);
+});
+for (const event of ['play', 'pause', 'ended']) {
+  video.addEventListener(event, () => {
+    byId('play-toggle').textContent = video.paused || video.ended ? 'Reproduzir' : 'Pausar';
   });
 }
 
