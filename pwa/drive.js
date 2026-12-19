@@ -181,6 +181,20 @@ export async function prepareDailyRecording(file, token, signal) {
 
   return {
     manifest,
+    async previewMedia() {
+      const first = paths.findIndex((path) => path.endsWith('.m4s'));
+      if (first < 1 || !paths[first - 1].endsWith('/init.mp4')) return null;
+      const ids = await Promise.all([this.resolve(first - 1), this.resolve(first)]);
+      if (ids.some((id) => !id)) return null;
+      const blobs = await Promise.all(ids.map(async (id) => {
+        const media = await fetch(`${endpoint}/${id}?alt=media`, {
+          headers: { Authorization: `Bearer ${token}` }, signal, cache: 'no-store',
+        });
+        if (!media.ok) throw new Error('Prévia indisponível.');
+        return media.blob();
+      }));
+      return new Blob(blobs, { type: 'video/mp4' });
+    },
     duration: [...text.matchAll(/^#EXTINF:(\d+(?:\.\d+)?),/gm)]
       .reduce((total, match) => total + Number(match[1]), 0),
     async resolve(index) {

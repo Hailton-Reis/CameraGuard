@@ -33,7 +33,89 @@ let hls;
 let installPrompt;
 let demoActive = false;
 let firstDriveSync = true;
-let libraryMode = 'day';
+let dayRequest;
+let dayMedia = new Map();
+let zoom = false;
+let drag;
+let timelineBounds;
+
+function clearDay() {
+  dayRequest?.abort();
+  dayRequest = undefined;
+  dayMedia.clear();
+  zoom = false;
+  drag = undefined;
+}
+
+async function makePreview(data, signal) {
+  const blob = await data.previewMedia();
+  if (!blob || signal.aborted) return undefined;
+  const preview = document.createElement('video');
+  const url = URL.createObjectURL(blob);
+  try {
+    await new Promise((resolve, reject) => {
+      const abort = () => finish(reject, signal.reason);
+      const timer = setTimeout(() => finish(reject, new Error('Prévia indisponível.')), 8000);
+      const finish = (callback, result) => {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', abort);
+        callback(result);
+      };
+      signal.addEventListener('abort', abort, { once: true });
+      preview.addEventListener('loadeddata', () => finish(resolve), { once: true });
+      preview.addEventListener('error', () => finish(reject, new Error('Prévia indisponível.')), { once: true });
+      preview.muted = true;
+      preview.playsInline = true;
+      preview.preload = 'auto';
+      preview.src = url;
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = Math.round(256 * preview.videoHeight / preview.videoWidth);
+    canvas.getContext('2d').drawImage(preview, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', 0.8);
+  } finally {
+    preview.removeAttribute('src');
+    preview.load();
+    URL.revokeObjectURL(url);
+  }
+}
+
+function loadDayMetadata() {
+  if (!session || dayRequest) return;
+  const files = recordingsOnDay(recordings, day).filter((file) => file.historical && !dayMedia.has(file.id));
+  if (!files.length) return;
+  const controller = new AbortController();
+  const token = session.token;
+  dayRequest = controller;
+  renderDay();
+  for (const file of files) {
+    const pending = prepareDailyRecording(file, token, controller.signal).then((data) => {
+      if (controller.signal.aborted) return undefined;
+      const media = { ...data, intervals: historicalIntervals(data.manifest) };
+      dayMedia.set(file.id, media);
+      renderDay();
+      void makePreview(media, controller.signal).then((image) => {
+        if (image && !controller.signal.aborted) {
+          media.image = image;
+          renderLibrary();
+        }
+      }).catch(() => {});
+      return media;
+    }).catch((error) => {
+      if (!controller.signal.aborted) {
+        dayMedia.set(file.id, { intervals: [] });
+        if (error.status === 401) expireSession();
+      }
+      return undefined;
+    });
+    dayMedia.set(file.id, { pending });
+  }
+  void Promise.all(files.map((file) => dayMedia.get(file.id).pending)).finally(() => {
+    if (dayRequest === controller && !controller.signal.aborted) renderDay();
+  });
+}
+
 
 function setNotice(message = '') {
   const notice = byId('notice');
@@ -54,6 +136,7 @@ function clearPlayer() {
   video.load();
   video.hidden = true;
   byId('review-controls').hidden = true;
+  byId('clip-progress').hidden = true;
   byId('no-video').hidden = false;
   byId('details').hidden = true;
   byId('position').textContent = '';
@@ -64,6 +147,7 @@ function expireSession() {
   if (!session) return;
   resumeAfterReconnect = selected ? { id: selected.id, offset: video.currentTime, day } : undefined;
   session = undefined;
+  clearDay();
   needsReconnect = true;
   request?.abort();
   request = undefined;
@@ -88,6 +172,7 @@ function endSession(message) {
   byId('sync-time').textContent = '';
   setSyncBusy(false);
   recordings = [];
+  clearDay();
   clearPlayer();
   calendar.replaceChildren();
   timeline.replaceChildren();
@@ -117,26 +202,34 @@ function renderCalendar() {
     button.classList.toggle('has-recordings', count > 0);
     button.addEventListener('click', () => {
       day = date;
-      libraryMode = recordingsOnDay(recordings, day).length ? 'day' : 'recent';
+      clearDay();
       clearPlayer();
       setNotice();
       for (const item of calendar.querySelectorAll('button')) {
         item.setAttribute('aria-pressed', String(item === button));
       }
       renderDay();
+      loadDayMetadata();
     });
     calendar.append(button);
   }
 }
 
 function updatePosition() {
-  if (!selected) return;
+  if (!selected || drag !== undefined) return;
+  const progress = byId('clip-progress');
+  progress.hidden = selected.historical && Boolean(historicalMedia?.intervals.length);
+  progress.disabled = !Number.isFinite(video.duration);
+  if (!progress.disabled) {
+    progress.max = video.duration;
+    progress.value = video.currentTime;
+  }
   const actualTime = selected.historical
     ? cameraTime(historicalMedia?.intervals ?? [], video.currentTime)
     : selected.captured ? selected.start + video.currentTime * 1000 : NaN;
   byId('position').textContent = Number.isFinite(actualTime)
     ? formatTime(actualTime) : formatPosition(video.currentTime);
-  const [start, end] = dayBounds(day);
+  const [start, end] = timelineBounds ?? dayBounds(day);
   playhead.hidden = !Number.isFinite(actualTime) || actualTime < start || actualTime >= end;
   if (!playhead.hidden) playhead.style.left = `${100 * (actualTime - start) / (end - start)}%`;
 }
@@ -146,12 +239,15 @@ async function openHistorical(file) {
   historicalRequest = controller;
   setNotice('Carregando a gravação do Drive…');
   try {
-    const data = await prepareDailyRecording(file, session.token, controller.signal);
+    const cached = dayMedia.get(file.id);
+    const prefetched = cached?.pending ? await cached.pending : cached;
     if (controller.signal.aborted) return;
-    historicalMedia = { ...data, intervals: historicalIntervals(data.manifest) };
+    const data = prefetched?.manifest ? prefetched : await prepareDailyRecording(file, session.token, controller.signal);
+    if (controller.signal.aborted) return;
+    historicalMedia = { ...data, intervals: data.intervals ?? historicalIntervals(data.manifest) };
     selected.duration = data.duration;
     if (data.duration > 0) {
-      byId('file-info').textContent = `Gravação histórica · ${formatPosition(data.duration)}`;
+      byId('file-info').textContent = `Duração · ${formatPosition(data.duration)}`;
       renderDay();
       updatePosition();
     }
@@ -199,21 +295,19 @@ function selectVideo(file, offset) {
     video.setAttribute('aria-label', displayName(file));
     if (demoActive) video.poster = './demo-poster.jpg';
     else video.removeAttribute('poster');
-    if (file.historical) void openHistorical(file);
-    else video.src = demoActive ? './demo.mp4' : `./private-media/${encodeURIComponent(file.id)}`;
+    if (!file.historical) video.src = demoActive ? './demo.mp4' : `./private-media/${encodeURIComponent(file.id)}`;
     video.hidden = false;
     byId('review-controls').hidden = false;
     video.playbackRate = Number(byId('play-speed').value);
     byId('no-video').hidden = true;
     byId('details').hidden = false;
     byId('file-name').textContent = displayName(file);
-    byId('file-info').textContent = file.historical ? 'Gravação histórica · HLS' : file.captured
+    byId('file-info').textContent = file.historical ? '' : file.captured
       ? `Gravado às ${formatTime(file.start)}`
       : `Enviado ao Drive às ${formatTime(file.start)}`;
-    byId('drive-link').hidden = demoActive;
-    byId('drive-link').href = `https://drive.google.com/file/d/${encodeURIComponent(file.id)}/view`;
     updatePosition();
     renderDay();
+    if (file.historical) void openHistorical(file);
   } else if (video.readyState >= HTMLMediaElement.HAVE_METADATA) {
     video.currentTime = Math.min(offset, video.duration);
   } else {
@@ -225,39 +319,80 @@ function renderDay() {
   const files = recordingsOnDay(recordings, day);
   const intervals = files.flatMap((file) => {
     if (file.historical) {
-      return selected?.id === file.id
-        ? (historicalMedia?.intervals ?? []).map((interval) => ({ ...interval, file }))
-        : [];
+      const media = selected?.id === file.id && historicalMedia ? historicalMedia : dayMedia.get(file.id);
+      return (media?.intervals ?? []).map((interval) => ({ ...interval, file }));
     }
     return file.captured && file.duration > 0
       ? [{ file, start: file.start, end: file.start + file.duration * 1000, offset: 0, duration: file.duration }]
       : [];
   });
-  const [start, end] = dayBounds(day);
+  const [dayStart, dayEnd] = dayBounds(day);
+  const visible = intervals.filter((interval) => interval.start < dayEnd && interval.end > dayStart);
+  const firstRecorded = Math.min(...visible.map((interval) => interval.start));
+  const lastRecorded = Math.max(...visible.map((interval) => interval.end));
+  const padding = Math.max(60000, (lastRecorded - firstRecorded) * 0.07);
+  const zoomButton = byId('timeline-zoom');
+  zoomButton.hidden = !visible.length;
+  zoomButton.setAttribute('aria-pressed', String(zoom));
+  zoomButton.textContent = zoom ? 'Mostrar dia inteiro' : 'Ampliar trechos';
+  const [start, end] = zoom && visible.length
+    ? [Math.max(dayStart, firstRecorded - padding), Math.min(dayEnd, lastRecorded + padding)]
+    : [dayStart, dayEnd];
+  timelineBounds = [start, end];
   const length = end - start;
-  timeline.replaceChildren();
+  if (drag === undefined) timeline.replaceChildren();
   byId('day-label').textContent = formatDay(day);
   byId('date-note').hidden = files.filter((file) => !file.historical).every((file) => file.captured);
-
-  const visible = intervals.filter((interval) => interval.start < end && interval.end > start);
-  byId('seek-time').disabled = !visible.length;
-  byId('seek-button').disabled = !visible.length;
+  const ticks = byId('ticks');
+  ticks.replaceChildren(...Array.from({ length: 5 }, (_, index) => {
+    const tick = document.createElement('span');
+    tick.textContent = !zoom && index === 4 ? '24:00' : shortClock.format(start + length * index / 4);
+    return tick;
+  }));
   byId('coverage-note').textContent = visible.length
-    ? 'Em destaque, os horários gravados. Espaços vazios indicam lacunas.'
-    : files.some((file) => file.historical)
-      ? 'Abra a gravação diária na Biblioteca para ver os horários.'
-      : 'Nenhum trecho com horário de captura disponível neste dia.';
+    ? 'Toque em um trecho ou arraste o marcador.'
+    : files.some((file) => dayMedia.get(file.id)?.pending) || (dayRequest && !files.some((file) => dayMedia.get(file.id)))
+      ? 'Carregando os horários do dia…'
+      : 'Nenhum trecho com horário disponível neste dia.';
   function seek(interval, timestamp) {
-    selectVideo(interval.file, interval.offset + Math.min(interval.duration - 0.001,
+    selectVideo(interval.file, interval.offset + Math.min(Math.max(0, interval.duration - 0.001),
       Math.max(0, (timestamp - interval.start) / 1000)));
   }
-  byId('seek-form').onsubmit = (event) => {
-    event.preventDefault();
-    const [hour, minute, second = 0] = byId('seek-time').value.split(':').map(Number);
-    const timestamp = new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour, minute, second).getTime();
+  const pointerTime = (event) => {
+    const bounds = timeline.getBoundingClientRect();
+    return start + length * Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width));
+  };
+  const move = (event) => {
+    const timestamp = pointerTime(event);
+    byId('position').textContent = formatTime(timestamp);
+    playhead.hidden = false;
+    playhead.style.left = `${100 * (timestamp - start) / length}%`;
+    return timestamp;
+  };
+  if (drag !== undefined) return;
+  timeline.onpointerdown = (event) => {
+    if (!visible.length || !event.isPrimary || event.button !== 0) return;
+    drag = event.pointerId;
+    timeline.setPointerCapture(event.pointerId);
+    move(event);
+  };
+  timeline.onpointermove = (event) => { if (drag === event.pointerId) move(event); };
+  timeline.onpointerup = (event) => {
+    if (drag !== event.pointerId) return;
+    const timestamp = move(event);
+    drag = undefined;
     const interval = visible.find((item) => timestamp >= item.start && timestamp < item.end);
     if (interval) seek(interval, timestamp);
-    else setNotice('Não há gravação nesse horário.');
+    else {
+      setNotice('Sem gravação neste horário.');
+      if (selected) updatePosition();
+      else playhead.hidden = true;
+    }
+  };
+  timeline.onlostpointercapture = () => {
+    if (drag === undefined) return;
+    drag = undefined;
+    updatePosition();
   };
   for (const interval of visible) {
     const first = Math.max(start, interval.start);
@@ -271,13 +406,12 @@ function renderDay() {
     band.title = range;
     band.setAttribute('aria-label', `Gravação das ${range}`);
     band.addEventListener('click', (event) => {
-      const bounds = timeline.getBoundingClientRect();
-      const timestamp = start + length * (event.clientX - bounds.left) / bounds.width;
-      seek(interval, event.detail > 0 ? Math.max(first, Math.min(last, timestamp)) : first);
+      if (event.detail === 0) seek(interval, first);
     });
     timeline.append(band);
   }
   timeline.append(playhead);
+  updatePosition();
   renderLibrary();
 }
 
@@ -289,14 +423,11 @@ function displayName(file) {
 }
 
 function renderLibrary() {
-  const recent = libraryMode === 'recent';
-  const files = recent ? recordings.slice(-20).reverse() : recordingsOnDay(recordings, day);
+  const files = recordingsOnDay(recordings, day);
   const list = byId('recordings');
   list.replaceChildren();
-  byId('filter-day').setAttribute('aria-pressed', String(!recent));
-  byId('filter-recent').setAttribute('aria-pressed', String(recent));
   byId('empty').hidden = files.length > 0;
-  byId('empty').textContent = recent ? 'Nenhuma gravação disponível.' : 'Nenhum vídeo neste dia.';
+  byId('empty').textContent = 'Nenhuma gravação neste dia.';
   byId('video-count').textContent = files.length ? String(files.length) : '';
 
   for (const file of files) {
@@ -313,17 +444,22 @@ function renderLibrary() {
     button.setAttribute('aria-pressed', String(selected === file));
     name.textContent = displayName(file);
     const time = formatTime(file.start);
-    const date = recent ? `${new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'short' }).format(file.start)} · ` : '';
-    details.textContent = file.historical ? 'Acervo histórico · HLS' : `${date}${file.captured ? 'Gravado' : 'Enviado'} às ${time}${file.duration ? ` · ${formatPosition(file.duration)}` : ''}`;
+    const media = dayMedia.get(file.id);
+    const first = media?.intervals?.[0];
+    const last = media?.intervals?.at(-1);
+    if (media?.image) {
+      const image = document.createElement('img');
+      image.src = media.image;
+      image.alt = '';
+      icon.replaceChildren(image);
+      icon.classList.add('recording-preview');
+    }
+    details.textContent = first && last ? `${shortClock.format(first.start)} – ${shortClock.format(last.end)}`
+      : file.historical ? '' : `${file.captured ? 'Gravado' : 'Enviado'} às ${time}${file.duration ? ` · ${formatPosition(file.duration)}` : ''}`;
     details.className = 'recording-info';
     label.append(name, details);
     button.append(icon, label);
     button.addEventListener('click', () => {
-      if (recent) {
-        day = new Date(file.start);
-        month = new Date(day.getFullYear(), day.getMonth(), 1);
-        renderCalendar();
-      }
       selectVideo(file, Math.max(0, (dayBounds(day)[0] - file.start) / 1000));
       const title = byId('player-title');
       title.focus({ preventScroll: true });
@@ -334,12 +470,10 @@ function renderLibrary() {
   }
 }
 
-for (const mode of ['day', 'recent']) {
-  byId(`filter-${mode}`).addEventListener('click', () => {
-    libraryMode = mode;
-    renderLibrary();
-  });
-}
+byId('timeline-zoom').addEventListener('click', () => {
+  zoom = !zoom;
+  renderDay();
+});
 
 function showLibrary(files, jumpToLatest = true) {
   recordings = files.sort((first, second) => first.start - second.start);
@@ -384,12 +518,12 @@ async function syncLibrary({ background = false } = {}) {
     const incoming = files.map(recording).filter(Boolean);
     const showLatest = firstDriveSync || (recordings.length === 0 && incoming.length > 0);
     firstDriveSync = false;
-    if (showLatest) libraryMode = 'day';
     showLibrary(incoming, showLatest);
     const resume = resumeAfterReconnect;
     resumeAfterReconnect = undefined;
     const previous = resume && recordings.find((file) => file.id === resume.id);
     if (previous) {
+      clearDay();
       day = resume.day;
       month = new Date(day.getFullYear(), day.getMonth(), 1);
       renderCalendar();
@@ -398,6 +532,7 @@ async function syncLibrary({ background = false } = {}) {
     } else if (showLatest && recordings.length && !recordings.at(-1).historical) {
       selectVideo(recordings.at(-1), 0);
     }
+    loadDayMetadata();
     byId('sync-time').textContent = `Atualizado às ${shortClock.format(new Date())}`;
     const label = incoming.length === 1 ? '1 vídeo' : `${incoming.length} vídeos`;
     byId('library-label').textContent = `Google Drive · ${label}`;
@@ -437,7 +572,6 @@ function showWelcome() {
 
 function showPreview() {
   demoActive = true;
-  libraryMode = 'day';
   previewConnect.hidden = false;
   byId('library-label').textContent = 'Demonstração · gravações fictícias';
   const today = new Date();
@@ -477,9 +611,9 @@ async function connectGoogle() {
     }
 
     clearPlayer();
+    clearDay();
     demoActive = false;
     firstDriveSync = true;
-    libraryMode = 'day';
     session = authorized;
     needsReconnect = false;
     previewConnect.hidden = true;
@@ -536,6 +670,23 @@ for (const event of ['play', 'pause', 'ended']) {
   });
 }
 
+byId('sound-toggle').addEventListener('click', () => { video.muted = !video.muted; });
+video.addEventListener('volumechange', () => {
+  byId('sound-toggle').textContent = video.muted ? 'Ativar som' : 'Silenciar';
+});
+byId('fullscreen').addEventListener('click', async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else if (byId('player-title').closest('section').requestFullscreen) {
+      await byId('player-title').closest('section').requestFullscreen();
+    } else video.webkitEnterFullscreen?.();
+  } catch { setNotice('Tela cheia indisponível neste navegador.'); }
+});
+byId('clip-progress').addEventListener('input', (event) => {
+  if (Number.isFinite(video.duration)) video.currentTime = Number(event.target.value);
+});
+video.addEventListener('click', () => byId('play-toggle').click());
+
 video.addEventListener('loadedmetadata', () => {
   if (!selected) return;
   if (Number.isFinite(video.duration) && video.duration > 0) selected.duration = video.duration;
@@ -549,7 +700,7 @@ video.addEventListener('seeked', updatePosition);
 video.addEventListener('error', () => {
   if (selected && video.error) {
     setNotice(demoActive ? 'Não foi possível reproduzir o vídeo de demonstração.' :
-      'Não foi possível reproduzir este vídeo. Você pode abrir o arquivo no Google Drive.');
+      'Não foi possível reproduzir este trecho.');
   }
 });
 

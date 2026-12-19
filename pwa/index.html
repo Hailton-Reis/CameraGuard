@@ -63,18 +63,17 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 8l6 4-6 4z"/><circle cx="12" cy="12" r="10"/></svg>
           <p>Selecione uma gravação do dia</p>
         </div>
-        <video id="video" controls playsinline preload="metadata" aria-label="Gravação" hidden></video>
+        <video id="video" playsinline preload="metadata" aria-label="Gravação" hidden></video>
         <div id="details" class="details" hidden>
           <div><h3 id="file-name"></h3><p id="file-info"></p></div>
-          <a id="drive-link" class="secondary" target="_blank" rel="noopener noreferrer">
-            Abrir no Drive
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 5h6v6m0-6L9 15m8-2v6H5V7h6"/></svg>
-          </a>
         </div>
+        <input id="clip-progress" type="range" min="0" max="0" step="0.1" aria-label="Posição no vídeo" hidden disabled>
         <div id="review-controls" class="review-controls" role="group" aria-label="Comandos de reprodução" hidden>
           <button id="step-back" type="button" class="secondary" aria-label="Voltar 10 segundos">−10 s</button>
           <button id="play-toggle" type="button" class="secondary">Reproduzir</button>
           <button id="step-forward" type="button" class="secondary" aria-label="Avançar 10 segundos">+10 s</button>
+          <button id="sound-toggle" class="secondary" type="button">Silenciar</button>
+          <button id="fullscreen" class="secondary" type="button">Tela cheia</button>
           <label class="review-speed">Velocidade
             <select id="play-speed">
               <option value="0.5">0,5×</option>
@@ -89,14 +88,10 @@
       <section class="panel timeline-panel" aria-labelledby="timeline-title">
         <div class="panel-heading"><h2 id="timeline-title">Linha do tempo</h2><span id="day-label"></span></div>
         <div id="timeline" class="timeline" aria-label="Trechos do dia"></div>
-        <div class="ticks" aria-hidden="true"><span>00h</span><span>06h</span><span>12h</span><span>18h</span><span>24h</span></div>
+        <div id="ticks" class="ticks" aria-hidden="true"></div>
         <div class="timeline-footer">
           <p id="coverage-note" class="empty"></p>
-          <form id="seek-form" class="seek-form">
-            <label for="seek-time">Ir para horário</label>
-            <input id="seek-time" type="time" step="1" required disabled>
-            <button id="seek-button" class="secondary" type="submit" disabled>Ir</button>
-          </form>
+          <button id="timeline-zoom" class="secondary" type="button" aria-pressed="false" hidden>Ampliar trechos</button>
         </div>
         <p id="date-note" class="empty" hidden>Vídeos sem horário de gravação aparecem pela data de envio.</p>
       </section>
@@ -111,11 +106,7 @@
         <div id="calendar" class="calendar" aria-label="Dias do mês"></div>
       </section>
       <section class="panel list-panel" aria-labelledby="list-title">
-        <div class="panel-heading"><h2 id="list-title">Biblioteca</h2><span id="video-count"></span></div>
-        <div id="library-filters" class="library-filters" role="group" aria-label="Filtrar gravações">
-          <button id="filter-day" type="button" aria-pressed="true">Do dia</button>
-          <button id="filter-recent" type="button" aria-pressed="false">Recentes</button>
-        </div>
+        <div class="panel-heading"><h2 id="list-title">Gravações do dia</h2><span id="video-count"></span></div>
         <p id="empty" class="empty" hidden>Nenhum vídeo neste dia.</p>
         <ul id="recordings" aria-label="Vídeos do dia"></ul>
       </section>

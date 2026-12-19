@@ -87,7 +87,6 @@ video { max-height: 62vh; aspect-ratio: 16 / 9; object-fit: contain; }
 .placeholder svg { width: 2.8rem; height: 2.8rem; color: #74d8ce; opacity: .75; }
 .details { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: .9rem; }
 #file-info { margin-top: .25rem; font-size: .86rem; }
-#drive-link { flex: none; }
 .notice { margin-bottom: 1.1rem; padding: .8rem .95rem; background: #142c38; color: #d9edf4; border: 1px solid #2d515d; border-radius: 10px; font-size: .92rem; }
 
 .month { display: grid; grid-template-columns: auto 1fr auto; align-items: center; justify-items: center; gap: .45rem; }
@@ -107,17 +106,12 @@ video { max-height: 62vh; aspect-ratio: 16 / 9; object-fit: contain; }
 
 .timeline { position: relative; height: 41px; border: 1px solid #2d4856; border-radius: 8px; background: repeating-linear-gradient(to right, #101b25 0, #101b25 calc(25% - 1px), #2b414e calc(25% - 1px), #2b414e 25%); margin-inline: 3px; }
 .segment { position: absolute; min-width: 7px; height: 100%; border: 1px solid #58bcb0; border-radius: 4px; background: #4cb6a8; transform: translateX(-1px); transition: background var(--speed); }
-.segment.marker { min-width: 8px; transform: translateX(-4px); }
 .segment:hover { background: #84e4d7; }
 .segment[aria-pressed="true"] { z-index: 1; border-color: #f4fffd; background: #e4fff8; }
 .segment:focus-visible { z-index: 2; }
 .playhead { position: absolute; z-index: 2; top: -3px; bottom: -3px; width: 2px; background: #fff; pointer-events: none; }
 .ticks { display: flex; justify-content: space-between; margin: .35rem 0 0; font-size: .75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .empty { margin-top: .65rem; font-size: .87rem; line-height: 1.45; }
-.library-filters { display: flex; gap: .25rem; padding: .22rem; margin-bottom: .6rem; border: 1px solid #2a3d4d; border-radius: 9px; background: #0c1722; }
-.library-filters button { flex: 1; padding: .4rem; min-height: 36px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--muted); font-size: .82rem; font-weight: 650; transition: color var(--speed), background var(--speed); }
-.library-filters button[aria-pressed="true"] { color: #d6f9f3; background: #244044; border-color: #406b67; }
-.library-filters button:hover { color: #fff; }
 ul { list-style: none; padding: 0; margin: 0; }
 li + li { margin-top: .4rem; }
 li button {
@@ -153,12 +147,18 @@ li .recording-info { display: block; margin-top: .15rem; font-size: .78rem; colo
 
 .timeline-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .65rem 1rem; margin-top: .65rem; }
 .timeline-footer .empty { margin: 0; }
-.seek-form { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
-.seek-form label { color: var(--muted, #a8c2d2); font-size: .85rem; }
-.seek-form input { color-scheme: dark; color: inherit; background: #101b25; border: 1px solid #2d4856; border-radius: 8px; padding: .55rem; font: inherit; }
 
 .review-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .75rem; }
 .review-controls[hidden] { display: none; }
 .review-controls button { min-height: 44px; }
 .review-speed { display: inline-flex; align-items: center; gap: .5rem; margin-left: auto; font-size: .85rem; }
 .review-speed select { min-height: 44px; color-scheme: dark; color: inherit; background: #101b25; border: 1px solid #2d4856; border-radius: 8px; padding: .4rem; font: inherit; }
+
+.timeline { touch-action: pan-y; cursor: ew-resize; }
+.playhead { z-index: 3; width: 2px; background: #e8fffb; box-shadow: 0 0 0 1px #173536; }
+.playhead::before { content: ''; position: absolute; width: 12px; height: 10px; left: -5px; top: -2px; border-radius: 3px; background: #e8fffb; }
+.recording-icon.recording-preview { width: 100px; height: 56px; overflow: hidden; }
+.recording-preview img { width: 100%; height: 100%; object-fit: cover; }
+.player:fullscreen { display: grid; align-content: center; background: #09131e; border: 0; }
+.player:fullscreen video { max-height: 76vh; margin-inline: auto; }
+#video:not([hidden]) { cursor: pointer; }
