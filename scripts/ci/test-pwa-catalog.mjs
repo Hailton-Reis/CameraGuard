@@ -36,3 +36,25 @@ test('Drive supplies duration while the capture date remains unknown', () => {
   assert.equal(file.duration, 2.5);
   assert.equal(file.captured, false);
 });
+
+test('Google login requests read-only access for exports uploaded by Windows', async () => {
+  const { authorize } = await import('../../pwa/drive.js');
+  const scope = 'https://www.googleapis.com/auth/drive.readonly';
+  const oauth = {
+    initTokenClient(options) {
+      assert.equal(options.scope, scope);
+      return {
+        requestAccessToken() {
+          options.callback({ access_token: 'fixture', expires_in: 60 });
+        },
+      };
+    },
+    hasGrantedAllScopes(_result, requestedScope) {
+      assert.equal(requestedScope, scope);
+      return true;
+    },
+  };
+  assert.equal((await authorize(oauth, 'fixture')).token, 'fixture');
+  oauth.hasGrantedAllScopes = () => false;
+  await assert.rejects(authorize(oauth, 'fixture'), /Autorize a leitura/);
+});

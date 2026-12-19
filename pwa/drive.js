@@ -1,5 +1,5 @@
 const endpoint = 'https://www.googleapis.com/drive/v3/files';
-const scope = 'https://www.googleapis.com/auth/drive.file';
+const scope = 'https://www.googleapis.com/auth/drive.readonly';
 
 export function loadGoogle() {
   return new Promise((resolve, reject) => {
@@ -19,8 +19,8 @@ export function authorize(oauth, clientId) {
       scope,
       include_granted_scopes: false,
       callback: (result) => {
-        if (result.error || !result.access_token) {
-          reject(new Error('O acesso ao Google Drive não foi autorizado.'));
+        if (result.error || !result.access_token || !oauth.hasGrantedAllScopes(result, scope)) {
+          reject(new Error('Autorize a leitura do Google Drive para localizar as gravações enviadas pelo Windows.'));
           return;
         }
         resolve({ token: result.access_token, expires: Date.now() + Number(result.expires_in) * 1000 });
