@@ -175,6 +175,7 @@ internal static class InstalledPackageCheck
             var startup = new StartupRegistrationService();
             var executable = Environment.ProcessPath ?? Application.ExecutablePath;
             var discovery = new FfmpegDeviceDiscovery(ffmpegPath);
+            var overview = new RecordingOverview();
             using var firstRun = new FirstRunForm(settings, store, startup, executable);
             using var configuration = new SettingsForm(settings, store, discovery, startup, executable, () => false);
             using var history = new HistoryForm(new RecordingLibraryService(scratch.FullName, ffmpegPath));
@@ -192,7 +193,7 @@ internal static class InstalledPackageCheck
                 CaptureForm(history, outputDirectory, "03-historico.png");
             }
 
-            return firstRun.BackColor == UiStyle.WorkspaceSurface &&
+            return overview.HistoryButton.Content is "Gravações" && firstRun.BackColor == UiStyle.WorkspaceSurface &&
                 configuration.BackColor == UiStyle.WorkspaceSurface &&
                 history.BackColor == UiStyle.WorkspaceBackground;
         }
