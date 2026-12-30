@@ -22,6 +22,10 @@ namespace CameraGuard.App;
 
 internal static class Program
 {
+    internal static UpdateChannelService CreateUpdateService(
+        string root, JsonLineAppLogger logger, System.Net.Http.HttpMessageHandler? handler = null)
+        => new(root, System.Windows.Forms.Application.ProductVersion, "RC8.1", logger, handler);
+
     [STAThread]
     private static void Main(string[] args)
     {
@@ -267,7 +271,7 @@ internal static class Program
         var preflight = new PreflightService(ffmpegPath, schemaPath, settings, storage, disk, discovery, selection, capabilities, encoderSelector, logger);
         var library = new RecordingLibraryService(effectiveStorageRoot, ffmpegPath, settings.Storage, cloudArchive.ArchiveRootDirectory);
         var support = new SupportBundleService(runtimeArtifactsRoot, settings);
-        using var updates = new UpdateChannelService(runtimeArtifactsRoot, "0.17.1", "RC8.1", logger);
+        using var updates = CreateUpdateService(runtimeArtifactsRoot, logger);
         var moduleHealth = new ModuleHealthService(
             settings,
             storage,
