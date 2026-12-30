@@ -89,6 +89,7 @@ if ((Test-Path (Join-Path $installDir 'CameraGuard.exe')) -or
 $upgradeBaselines = @(
     @{ Version = '0.16.0'; Sha256 = 'a18e0476abb98e8412b584b30d9ff7d8b750d9cd7eb125d0c74571fdc80faad7' }
     @{ Version = '0.17.1'; Sha256 = 'c6d6f5562a1381cbd909b5035336d5395bf234a3a01056fe8c8cd072fa5c4a44' }
+    @{ Version = '0.18.0'; Sha256 = 'e47b9d7174cb6df699d31456f0e20626cfcde55462f8466bdb1a7d3b825d543c' }
 )
 foreach ($baseline in $upgradeBaselines) {
     $previousSetup = Join-Path $env:RUNNER_TEMP "CameraGuard-Setup-$($baseline.Version)-win-x64.exe"
@@ -122,5 +123,5 @@ foreach ($baseline in $upgradeBaselines) {
     sha256 = (Get-FileHash -LiteralPath $setup.FullName).Hash.ToLowerInvariant()
     googleDesktopClientBundled = $hasBundledGoogleClient
     authenticode = (Get-AuthenticodeSignature -LiteralPath $setup.FullName).Status.ToString()
-    checks = @('synthetic-hls', 'installed-recording-stop', 'installed-playback-export', 'clean-install', 'sqlite-schema', 'bundled-ffmpeg', 'uninstall-preserves-data', 'upgrade-from-v0.16.0', 'upgrade-from-v0.17.1', 'update-installer-staging')
+    checks = @('synthetic-hls', 'installed-recording-stop', 'installed-playback-export', 'clean-install', 'sqlite-schema', 'bundled-ffmpeg', 'uninstall-preserves-data', 'upgrade-from-v0.16.0', 'upgrade-from-v0.17.1', 'upgrade-from-v0.18.0', 'update-installer-staging')
 } | ConvertTo-Json | Set-Content (Join-Path $ArtifactDir 'setup-manifest.json') -Encoding utf8
