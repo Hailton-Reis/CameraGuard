@@ -162,3 +162,7 @@ li .recording-info { display: block; margin-top: .15rem; font-size: .78rem; colo
 .player:fullscreen { display: grid; align-content: center; background: #09131e; border: 0; }
 .player:fullscreen video { max-height: 76vh; margin-inline: auto; }
 #video:not([hidden]) { cursor: pointer; }
+
+.segment-preview { overflow: hidden; padding: 0; background: #183c3a; }
+.segment-preview img { display: block; width: 100%; height: 100%; max-width: 90px; object-fit: cover; pointer-events: none; }
+.segment-preview:hover { border-color: #edfffb; }

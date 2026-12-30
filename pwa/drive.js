@@ -181,10 +181,15 @@ export async function prepareDailyRecording(file, token, signal) {
 
   return {
     manifest,
-    async previewMedia() {
-      const first = paths.findIndex((path) => path.endsWith('.m4s'));
-      if (first < 1 || !paths[first - 1].endsWith('/init.mp4')) return null;
-      const ids = await Promise.all([this.resolve(first - 1), this.resolve(first)]);
+    async previewMedia(source) {
+      const first = source === undefined
+        ? paths.findIndex((path) => path.endsWith('.m4s'))
+        : Number(/\/(\d+)$/.exec(source)?.[1]);
+      const segment = paths[first];
+      if (!segment?.endsWith('.m4s')) return null;
+      const init = indexes.get(segment.replace(/[^/]+$/, 'init.mp4'));
+      if (init === undefined) return null;
+      const ids = await Promise.all([this.resolve(Number(init)), this.resolve(first)]);
       if (ids.some((id) => !id)) return null;
       const blobs = await Promise.all(ids.map(async (id) => {
         const media = await fetch(`${endpoint}/${id}?alt=media`, {

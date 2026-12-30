@@ -47,8 +47,8 @@ function clearDay() {
   drag = undefined;
 }
 
-async function makePreview(data, signal) {
-  const blob = await data.previewMedia();
+async function makePreview(data, signal, source) {
+  const blob = await data.previewMedia(source);
   if (!blob || signal.aborted) return undefined;
   const preview = document.createElement('video');
   const url = URL.createObjectURL(blob);
@@ -81,6 +81,18 @@ async function makePreview(data, signal) {
   }
 }
 
+async function loadPreviews(media, signal) {
+  const intervals = media.intervals.slice(0, 4);
+  for (const interval of intervals.length ? intervals : [undefined]) {
+    if (signal.aborted) return;
+    const image = await makePreview(media, signal, interval?.source).catch(() => undefined);
+    if (!image || signal.aborted) continue;
+    if (interval) interval.image = image;
+    media.image ??= image;
+    if (drag === undefined) renderDay();
+  }
+}
+
 function loadDayMetadata() {
   if (!session || dayRequest) return;
   const files = recordingsOnDay(recordings, day).filter((file) => file.historical && !dayMedia.has(file.id));
@@ -95,12 +107,7 @@ function loadDayMetadata() {
       const media = { ...data, intervals: historicalIntervals(data.manifest) };
       dayMedia.set(file.id, media);
       renderDay();
-      void makePreview(media, controller.signal).then((image) => {
-        if (image && !controller.signal.aborted) {
-          media.image = image;
-          renderLibrary();
-        }
-      }).catch(() => {});
+      void loadPreviews(media, controller.signal);
       return media;
     }).catch((error) => {
       if (!controller.signal.aborted) {
@@ -387,6 +394,7 @@ function renderDay() {
       setNotice('Sem gravação neste horário.');
       if (selected) updatePosition();
       else playhead.hidden = true;
+      renderDay();
     }
   };
   timeline.onlostpointercapture = () => {
@@ -404,6 +412,13 @@ function renderDay() {
     band.style.left = `${100 * (first - start) / length}%`;
     band.style.width = `${100 * (last - first) / length}%`;
     band.title = range;
+    if (interval.image) {
+      const image = document.createElement('img');
+      image.src = interval.image;
+      image.alt = '';
+      band.append(image);
+      band.classList.add('segment-preview');
+    }
     band.setAttribute('aria-label', `Gravação das ${range}`);
     band.addEventListener('click', (event) => {
       if (event.detail === 0) seek(interval, first);

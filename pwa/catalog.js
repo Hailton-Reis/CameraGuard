@@ -72,7 +72,7 @@ export function historicalIntervals(playlist) {
           previous.end = end;
           previous.duration += duration;
         } else {
-          intervals.push({ start, end, offset, duration });
+          intervals.push({ start, end, offset, duration, source: line });
         }
         start = end;
       }
