@@ -127,6 +127,23 @@ internal static class InstalledPackageCheck
                 $"https://github.com/{UpdateChannelService.Repository}/releases/download/v0.17.1/CameraGuard-Setup-0.17.1-win-x64.exe",
                 digest, payload.Length, null, new UpdateRollbackPolicy());
 
+            using var installedUpdates = Program.CreateUpdateService(scratch.FullName, logger, new UpdateFixtureHandler(payload));
+            var previousRelease = release with
+            {
+                Version = "0.18.0",
+                TagName = "v0.18.0",
+                PackageUrl = $"https://github.com/{UpdateChannelService.Repository}/releases/download/v0.18.0/CameraGuard-Setup-0.18.0-win-x64.exe"
+            };
+            try
+            {
+                await installedUpdates.StageAsync(previousRelease);
+                return 87;
+            }
+            catch (InvalidOperationException)
+            {
+                // The installed build must reject this older stable release before download.
+            }
+
             var staged = await updates.StageAsync(release);
             var reused = await updates.StageAsync(release);
             var bytes = await File.ReadAllBytesAsync(reused.PackagePath);
