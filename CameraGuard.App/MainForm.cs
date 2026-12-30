@@ -41,17 +41,7 @@ public sealed class MainForm : Form
     private readonly TabPage _aboutTab = new("Sobre");
 
 
-    private readonly Label _status = new();
-    private readonly Label _source = new();
-    private readonly Label _message = new();
-    private readonly Button _toggle = new();
-    private readonly Button _protect = new();
-    private readonly Button _settings = new();
-    private readonly Button _preflightButton = new();
-    private readonly Button _diagnostic = new();
-    private readonly Button _history = new();
-    private readonly Button _folder = new();
-    private readonly Button _supportButton = new();
+    private readonly RecordingOverview _overview = new();
     private readonly Button _updateButton = new();
     private readonly Button _stageUpdateButton = new();
     private readonly Button _installUpdateButton = new();
@@ -168,80 +158,21 @@ public sealed class MainForm : Form
 
     private void BuildHomeTab()
     {
-        _homeTab.Padding = new Padding(18);
         _homeTab.BackColor = UiStyle.WorkspaceBackground;
-
-        _status.Dock = DockStyle.Fill;
-        _status.TextAlign = ContentAlignment.MiddleCenter;
-        _status.Font = new Font("Segoe UI Semibold", 21F, FontStyle.Bold);
-        _status.BackColor = UiStyle.WorkspaceSurface;
-
-        _source.Dock = DockStyle.Fill;
-        _source.TextAlign = ContentAlignment.MiddleCenter;
-        _source.ForeColor = UiStyle.WorkspaceText;
-        _source.BackColor = UiStyle.WorkspaceSurface;
-
-        _message.Dock = DockStyle.Fill;
-        _message.TextAlign = ContentAlignment.MiddleCenter;
-        _message.ForeColor = UiStyle.WorkspaceMuted;
-        _message.BackColor = UiStyle.WorkspaceSurface;
-
-        ConfigureButton(_toggle, "Iniciar gravação", ToggleRecordingAsync);
-        ConfigureButton(_protect, "Proteger aula", ProtectLastClassAsync);
-        ConfigureButton(_settings, "Configurações", () => { OpenSettings(); return Task.CompletedTask; });
-        ConfigureButton(_preflightButton, "Testar sistema", RunPreflightAsync);
-        ConfigureButton(_history, "Gravações", () => { OpenHistory(); return Task.CompletedTask; });
-        ConfigureButton(_folder, "Abrir pasta", () => { OpenRecordingsFolder(); return Task.CompletedTask; });
-        ConfigureButton(_diagnostic, "Diagnóstico", CreateDiagnosticAsync);
-        ConfigureButton(_supportButton, "Suporte", CreateSupportBundleAsync);
-        UiStyle.StyleWorkspaceButton(_toggle, primary: true);
-
-        var primary = new TableLayoutPanel
+        _overview.RecordButton.Click += async (_, _) => await ToggleRecordingAsync();
+        _overview.ProtectButton.Click += async (_, _) => await ProtectLastClassAsync();
+        _overview.SettingsButton.Click += (_, _) => OpenSettings();
+        _overview.PreflightButton.Click += async (_, _) => await RunPreflightAsync();
+        _overview.HistoryButton.Click += (_, _) => OpenHistory();
+        _overview.FolderButton.Click += (_, _) => OpenRecordingsFolder();
+        _overview.DiagnosticButton.Click += async (_, _) => await CreateDiagnosticAsync();
+        _overview.SupportButton.Click += async (_, _) => await CreateSupportBundleAsync();
+        _homeTab.Controls.Add(new System.Windows.Forms.Integration.ElementHost
         {
-            Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0), Padding = new Padding(6, 3, 6, 3)
-        };
-        primary.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 62F));
-        primary.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 38F));
-        primary.Controls.Add(_toggle, 0, 0);
-        primary.Controls.Add(_protect, 1, 0);
-
-        var shortcuts = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 2, Margin = new Padding(0), Padding = new Padding(6, 2, 6, 2)
-        };
-        for (var i = 0; i < 3; i++) shortcuts.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.333F));
-        shortcuts.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
-        shortcuts.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
-        shortcuts.Controls.Add(_history, 0, 0);
-        shortcuts.Controls.Add(_settings, 1, 0);
-        shortcuts.Controls.Add(_folder, 2, 0);
-        shortcuts.Controls.Add(_diagnostic, 0, 1);
-        shortcuts.Controls.Add(_preflightButton, 1, 1);
-        shortcuts.Controls.Add(_supportButton, 2, 1);
-
-        var layout = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 7, Margin = new Padding(0), Padding = new Padding(0)
-        };
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 56F));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 75F));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 22F));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 28F));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 100F));
-        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-        layout.Controls.Add(new Label
-        {
-            Text = "Visão geral", Dock = DockStyle.Fill, ForeColor = UiStyle.WorkspaceText,
-            Font = new Font("Segoe UI Semibold", 23F), TextAlign = ContentAlignment.MiddleLeft
-        }, 0, 0);
-        layout.Controls.Add(_status, 0, 1);
-        layout.Controls.Add(_source, 0, 2);
-        layout.Controls.Add(_message, 0, 3);
-        layout.Controls.Add(primary, 0, 4);
-        layout.Controls.Add(shortcuts, 0, 5);
-
-        _homeTab.Controls.Add(layout);
+            Dock = DockStyle.Fill,
+            BackColor = UiStyle.WorkspaceBackground,
+            Child = _overview
+        });
     }
 
     private static void ConfigureButton(Button button, string text, Func<Task> action)
@@ -406,7 +337,7 @@ public sealed class MainForm : Form
         }
 
 
-        _preflightButton.Enabled = false;
+        _overview.PreflightButton.IsEnabled = false;
         try
         {
             var report = await _preflight.RunAsync(probeCameraCapabilities: true);
@@ -422,7 +353,7 @@ public sealed class MainForm : Form
         {
             MessageBox.Show($"Falha no teste do sistema:\n{ex.Message}", "CameraGuard", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
-        finally { _preflightButton.Enabled = true; }
+        finally { _overview.PreflightButton.IsEnabled = true; }
     }
 
 
@@ -442,7 +373,7 @@ public sealed class MainForm : Form
 
     public async Task CreateSupportBundleAsync()
     {
-        _supportButton.Enabled = false;
+        _overview.SupportButton.IsEnabled = false;
         try
         {
             var path = await _support.CreateAsync();
@@ -454,7 +385,7 @@ public sealed class MainForm : Form
         {
             MessageBox.Show($"Não foi possível criar o pacote de suporte:\n{ex.Message}", "CameraGuard", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
-        finally { _supportButton.Enabled = true; }
+        finally { _overview.SupportButton.IsEnabled = true; }
     }
 
 
@@ -509,7 +440,7 @@ public sealed class MainForm : Form
 
     private async Task ToggleRecordingAsync()
     {
-        _toggle.Enabled = false;
+        _overview.RecordButton.IsEnabled = false;
         try
         {
             if (_recorder.Status.State is RecordingState.Stopped or RecordingState.ErrorNoCamera or RecordingState.ErrorRecording)
@@ -521,7 +452,7 @@ public sealed class MainForm : Form
         {
             MessageBox.Show(ex.Message, "CameraGuard", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
-        finally { _toggle.Enabled = true; }
+        finally { _overview.RecordButton.IsEnabled = true; }
     }
 
 
@@ -700,7 +631,7 @@ public sealed class MainForm : Form
 
     private void Render(RecordingStatus status)
     {
-        _status.Text = status.State switch
+        _overview.CaptureStatus.Text = status.State switch
         {
             RecordingState.Starting => "● INICIANDO",
             RecordingState.RecordingPrimary => "● GRAVANDO",
@@ -713,24 +644,24 @@ public sealed class MainForm : Form
         };
 
 
-        _status.ForeColor = status.State switch
+        _overview.CaptureStatus.Foreground = new System.Windows.Media.SolidColorBrush(status.State switch
         {
-            RecordingState.RecordingPrimary => Color.FromArgb(255, 132, 132),
-            RecordingState.RecordingFallback => Color.FromArgb(255, 204, 122),
-            RecordingState.ErrorNoCamera or RecordingState.ErrorRecording => Color.FromArgb(255, 204, 122),
-            RecordingState.Reconnecting or RecordingState.Starting or RecordingState.Stopping => Color.FromArgb(255, 204, 122),
-            _ => UiStyle.WorkspaceText
-        };
+            RecordingState.RecordingPrimary => System.Windows.Media.Color.FromRgb(255, 132, 132),
+            RecordingState.RecordingFallback => System.Windows.Media.Color.FromRgb(255, 204, 122),
+            RecordingState.ErrorNoCamera or RecordingState.ErrorRecording => System.Windows.Media.Color.FromRgb(255, 204, 122),
+            RecordingState.Reconnecting or RecordingState.Starting or RecordingState.Stopping => System.Windows.Media.Color.FromRgb(255, 204, 122),
+            _ => System.Windows.Media.Color.FromRgb(233, 247, 252)
+        });
 
 
-        _source.Text = $"Câmera: {status.Camera?.FriendlyName ?? "—"}    |    Microfone: {status.Microphone?.FriendlyName ?? "—"}";
-        _message.Text = status.Message ?? string.Empty;
-        _toggle.Text = status.State is RecordingState.Stopped or RecordingState.ErrorNoCamera or RecordingState.ErrorRecording ? "▶ Iniciar gravação" : "■ Parar gravação";
-        _protect.Enabled = true;
+        _overview.Sources.Text = $"Câmera: {status.Camera?.FriendlyName ?? "—"}    |    Microfone: {status.Microphone?.FriendlyName ?? "—"}";
+        _overview.Message.Text = status.Message ?? string.Empty;
+        _overview.RecordButton.Content = status.State is RecordingState.Stopped or RecordingState.ErrorNoCamera or RecordingState.ErrorRecording ? "▶ Iniciar gravação" : "■ Parar gravação";
+        _overview.ProtectButton.IsEnabled = true;
         var idle = !IsRecordingLike(status.State);
-        _settings.Enabled = idle;
+        _overview.SettingsButton.IsEnabled = idle;
         if (_settingsView is not null) _settingsView.Enabled = idle;
-        _preflightButton.Enabled = idle;
+        _overview.PreflightButton.IsEnabled = idle;
         _stageUpdateButton.Enabled = idle && _availableUpdate is not null;
         _installUpdateButton.Enabled = idle && _stagedUpdate is not null;
     }
