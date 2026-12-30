@@ -74,7 +74,7 @@ public sealed class MainForm : Form
 
 
         Text = "CameraGuard";
-        UiStyle.ApplyForm(this, new Size(1000, 655), new Size(720, 510));
+        UiStyle.ApplyForm(this, new Size(1260, 760), new Size(940, 550));
         StartPosition = FormStartPosition.CenterScreen;
 
 
@@ -98,12 +98,37 @@ public sealed class MainForm : Form
         Render(_recorder.Status);
         Shown += async (_, _) =>
         {
+            _ = RefreshOverviewAsync();
             await Task.Delay(900);
             if (!IsDisposed && !Disposing)
                 await CheckForUpdatesAsync();
         };
     }
 
+
+    private async Task RefreshOverviewAsync()
+    {
+        try
+        {
+            var days = await Task.Run(_library.ListDays);
+            if (IsDisposed || Disposing) return;
+            _overview.DayCountText.Text = days.Count.ToString();
+            var duration = TimeSpan.FromTicks(days.Sum(day => day.Duration.Ticks));
+            _overview.TotalDurationText.Text = $"Duração total: {(long)duration.TotalHours:00}:{duration.Minutes:00}:{duration.Seconds:00}";
+            _overview.RecentList.ItemsSource = days.Take(5).Select(day =>
+                $"{day.Date:dd/MM/yyyy}     {day.Duration:hh\\:mm\\:ss}     {day.FragmentCount} fragmentos").ToArray();
+            _overview.RecentEmptyText.Visibility = days.Count == 0 ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+        }
+        catch (Exception error)
+        {
+            System.Diagnostics.Debug.WriteLine(error);
+            if (!IsDisposed && !Disposing)
+            {
+                _overview.RecentEmptyText.Text = "Não foi possível consultar as gravações.";
+                _overview.RecentEmptyText.Visibility = System.Windows.Visibility.Visible;
+            }
+        }
+    }
 
     private void BuildNavigationShell()
     {
@@ -163,6 +188,8 @@ public sealed class MainForm : Form
         _overview.ProtectButton.Click += async (_, _) => await ProtectLastClassAsync();
         _overview.SettingsButton.Click += (_, _) => OpenSettings();
         _overview.PreflightButton.Click += async (_, _) => await RunPreflightAsync();
+        _overview.StopButton.Click += async (_, _) => await ToggleRecordingAsync();
+        _overview.AllRecordingsButton.Click += (_, _) => OpenHistory();
         _overview.HistoryButton.Click += (_, _) => OpenHistory();
         _overview.FolderButton.Click += (_, _) => OpenRecordingsFolder();
         _overview.DiagnosticButton.Click += async (_, _) => await CreateDiagnosticAsync();
@@ -441,6 +468,7 @@ public sealed class MainForm : Form
     private async Task ToggleRecordingAsync()
     {
         _overview.RecordButton.IsEnabled = false;
+        _overview.StopButton.IsEnabled = false;
         try
         {
             if (_recorder.Status.State is RecordingState.Stopped or RecordingState.ErrorNoCamera or RecordingState.ErrorRecording)
@@ -452,7 +480,7 @@ public sealed class MainForm : Form
         {
             MessageBox.Show(ex.Message, "CameraGuard", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
-        finally { _overview.RecordButton.IsEnabled = true; }
+        finally { if (!IsDisposed && !Disposing) Render(_recorder.Status); }
     }
 
 
@@ -654,9 +682,12 @@ public sealed class MainForm : Form
         });
 
 
-        _overview.Sources.Text = $"Câmera: {status.Camera?.FriendlyName ?? "—"}    |    Microfone: {status.Microphone?.FriendlyName ?? "—"}";
+        _overview.CameraHealthText.Text = status.Camera?.FriendlyName ?? "—";
+        _overview.AudioHealthText.Text = status.Microphone?.FriendlyName ?? "—";
         _overview.Message.Text = status.Message ?? string.Empty;
-        _overview.RecordButton.Content = status.State is RecordingState.Stopped or RecordingState.ErrorNoCamera or RecordingState.ErrorRecording ? "▶ Iniciar gravação" : "■ Parar gravação";
+        _overview.RecordButton.IsEnabled = !IsRecordingLike(status.State);
+        _overview.StopButton.IsEnabled = status.State is RecordingState.RecordingPrimary
+            or RecordingState.RecordingFallback or RecordingState.Reconnecting;
         _overview.ProtectButton.IsEnabled = true;
         var idle = !IsRecordingLike(status.State);
         _overview.SettingsButton.IsEnabled = idle;
