@@ -1,0 +1,21 @@
+name: Request a new CameraGuard PWA preview
+
+on:
+  push:
+    branches: [feat/pwa-consulta]
+    paths:
+      - 'pwa/**'
+      - 'scripts/ci/test-pwa-catalog.mjs'
+      - '.github/workflows/pwa-pages.yml'
+
+permissions:
+  actions: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Start publication from the authorized main branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pwa-pages-publish.yml --repo "$GITHUB_REPOSITORY" --ref main
